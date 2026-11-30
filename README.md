@@ -4,7 +4,7 @@ Aplicação web de precificação de salgados para a Donna Salgados, em Aparecid
 
 [Repositório no GitHub](https://github.com/thgcunha/PrecificaAPI)
 
-A API disponibiliza autenticação, cadastros, precificação, relatórios e catálogo público. O React ainda apresenta a página inicial.
+A API disponibiliza autenticação, cadastros, precificação, relatórios e catálogo público. A área interna e o catálogo público rodam no React.
 
 ## Estrutura
 
@@ -19,7 +19,7 @@ O npm gerencia os dois workspaces a partir da raiz. Ambos herdam `strict: true` 
 
 Use Node.js 24 LTS com o npm incluído. Para abrir o Swagger e testar a API com dados de demonstração, siga [Testar a API no Swagger](#testar-a-api-no-swagger).
 
-Para visualizar a página React, execute `npm run dev:web` em outro terminal na raiz do projeto e abra `http://localhost:5173`. Nesta fase ela exibe a página inicial.
+Para visualizar a página React, execute `npm run dev:web` em outro terminal na raiz do projeto e abra `http://localhost:5173`. Entre com os usuários de demonstração do seed ou consulte o catálogo em `/catalogo/salgados-demo`.
 
 ## PostgreSQL local
 
@@ -82,7 +82,7 @@ A rota `/health` retorna `{"status":"ok"}`. O OpenAPI está em `/docs-json`. O J
 | Ingredientes     | `GET /ingredientes`, `POST /ingredientes`, `GET /ingredientes/{id}`, `PUT /ingredientes/{id}`, `DELETE /ingredientes/{id}`, `PATCH /ingredientes/{id}/preco`, `GET /ingredientes/{id}/historico` |
 | Receitas         | `GET /receitas`, `POST /receitas`, `GET /receitas/{id}`, `PUT /receitas/{id}`, `PATCH /receitas/{id}/publicacao`, `DELETE /receitas/{id}`                                                        |
 | Canais           | `GET /canais`, `PUT /canais/{tipo}`                                                                                                                                                              |
-| Cálculo          | `GET /calculo/receitas/{receitaId}/canais/{canalId}` e `PUT` no mesmo caminho com `/preco-praticado`                                                                                             |
+| Cálculo          | `GET /calculo/receitas/{receitaId}/canais/{canalId}`, `POST` no mesmo caminho com `/simulacao` e `PUT` com `/preco-praticado`                                                                    |
 | Relatórios       | `GET /relatorios/precos-por-canal`                                                                                                                                                               |
 | Catálogo público | `GET /publico/{slug}/catalogo`                                                                                                                                                                   |
 
@@ -124,7 +124,7 @@ Com `DATABASE_TEST_URL` e as senhas do seed, também são executados os testes H
 
 ## Publicação prevista
 
-O React será publicado no Netlify, a API NestJS no Render e o banco PostgreSQL no Neon. A URL de conexão do Neon será configurada como segredo no Render na fase de publicação. A versão local usa PostgreSQL em Docker Compose. A rotina de backup e restauração com `pg_dump` será entregue na fase de publicação.
+O plano de publicação usa Netlify para o React, Render para a API NestJS e Neon para o PostgreSQL. A [versão Docker da entrega](docs/OPERACAO.md#entrega-com-docker) reúne os três componentes e inclui instruções de backup e restauração com `pg_dump`.
 
 ## Domínio de precificação
 
@@ -137,3 +137,9 @@ npm test --workspace "@precifica/api" -- --testPathPatterns=domain --coverage --
 ```
 
 Consulte o [guia de migração para Python](docs/PORTING_TO_PYTHON.md) para os contratos de entrada e as regras de cálculo.
+
+## Operação e extensão
+
+- [Instalação Docker, publicação e backup](docs/OPERACAO.md)
+- [Requisitos do projeto](docs/SPEC.md)
+- [Manual, oficina, termos, relatório e evidências](docs/extensao/README.md)

@@ -273,6 +273,22 @@ suite('API HTTP com PostgreSQL migrado e seed de demonstração', () => {
         precoPraticado: null,
       });
 
+      expect(
+        await json(
+          await requisicao(`${calcular}/simulacao`, {
+            method: 'POST',
+            token: operador,
+            body: {
+              percentualMargemAlvo: '25',
+              ingrediente: { id: ingrediente.id, precoEmbalagem: '2.50' },
+            },
+          }),
+        ),
+      ).toMatchObject({ custoDiretoUnitario: '2.50', precoSugerido: '4.72' });
+      expect(
+        await json(await requisicao(calcular, { token: operador })),
+      ).toMatchObject({ custoDiretoUnitario: '2.00', precoSugerido: '3.45' });
+
       const precoBalcao = `/calculo/receitas/${receita.id}/canais/${balcao.id}/preco-praticado`;
       expect(
         (

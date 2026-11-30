@@ -40,6 +40,31 @@ const canalSchema = z.strictObject({
   percentualCanal: percentualSchema.default('0'),
 });
 
+export function validarTaxasDoCanal(
+  tipo: TipoCanalVenda,
+  entrada: Pick<
+    z.infer<typeof canalSchema>,
+    'percentualMaquininha' | 'percentualCanal'
+  >,
+): void {
+  const maquininha = decimal(
+    entrada.percentualMaquininha,
+    'Taxa da maquininha',
+  );
+  const canal = decimal(entrada.percentualCanal, 'Taxa do canal');
+  const taxasValidas = {
+    BALCAO: maquininha.isZero() && canal.isZero(),
+    MAQUININHA: canal.isZero(),
+    IFOOD: true,
+    WHATSAPP: maquininha.isZero(),
+  };
+  if (!taxasValidas[tipo])
+    throw new ValorInvalidoError(
+      'As taxas informadas não se aplicam a este canal.',
+    );
+  somarPercentuais(maquininha, canal);
+}
+
 function mapearCanal(canal: CanalVenda) {
   return {
     id: canal.id,
@@ -118,22 +143,7 @@ export class CanaisService {
     tipo: TipoCanalVenda,
     entrada: z.infer<typeof canalSchema>,
   ) {
-    const maquininha = decimal(
-      entrada.percentualMaquininha,
-      'Taxa da maquininha',
-    );
-    const canal = decimal(entrada.percentualCanal, 'Taxa do canal');
-    const taxasValidas = {
-      BALCAO: maquininha.isZero() && canal.isZero(),
-      MAQUININHA: canal.isZero(),
-      IFOOD: true,
-      WHATSAPP: maquininha.isZero(),
-    };
-    if (!taxasValidas[tipo])
-      throw new ValorInvalidoError(
-        'As taxas informadas não se aplicam a este canal.',
-      );
-    somarPercentuais(maquininha, canal);
+    validarTaxasDoCanal(tipo, entrada);
     return mapearCanal(
       await this.repositorio.salvar(estabelecimentoId, tipo, entrada),
     );

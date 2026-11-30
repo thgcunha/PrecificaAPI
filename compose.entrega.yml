@@ -1,0 +1,63 @@
+name: precifica-entrega
+
+services:
+  postgres:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: precifica
+      POSTGRES_USER: precifica
+      POSTGRES_PASSWORD: ${ENTREGA_POSTGRES_PASSWORD:?Configure ENTREGA_POSTGRES_PASSWORD}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U "$$POSTGRES_USER" -d "$$POSTGRES_DB"']
+      interval: 5s
+      timeout: 3s
+      retries: 12
+
+  api:
+    build:
+      context: .
+      target: api
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      NODE_ENV: production
+      PORT: '3000'
+      WEB_ORIGIN: ${ENTREGA_ORIGEM:-http://localhost:8080}
+      JWT_SECRET: ${ENTREGA_JWT_SECRET:?Configure ENTREGA_JWT_SECRET}
+      DATABASE_URL: postgresql://precifica:${ENTREGA_POSTGRES_PASSWORD:?Configure ENTREGA_POSTGRES_PASSWORD}@postgres:5432/precifica
+    command:
+      [
+        'sh',
+        '-c',
+        'npm run db:migrate --workspace @precifica/api && exec node apps/api/dist/main.js',
+      ]
+    healthcheck:
+      test:
+        [
+          'CMD',
+          'node',
+          '-e',
+          "fetch('http://127.0.0.1:3000/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))",
+        ]
+      interval: 5s
+      timeout: 3s
+      retries: 18
+
+  web:
+    build:
+      context: .
+      target: web
+    restart: unless-stopped
+    depends_on:
+      api:
+        condition: service_healthy
+    ports:
+      - '${ENTREGA_BIND:-127.0.0.1}:${ENTREGA_PORT:-8080}:80'
+
+volumes:
+  postgres_data:

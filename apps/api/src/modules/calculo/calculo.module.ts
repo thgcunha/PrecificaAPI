@@ -2,9 +2,11 @@ import {
   Body,
   Controller,
   Get,
+  HttpCode,
   Injectable,
   Module,
   Param,
+  Post,
   Put,
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
@@ -12,6 +14,8 @@ import { z } from 'zod';
 import {
   ApiBodyZod,
   idSchema,
+  percentualSchema,
+  valorSchema,
   precoPraticadoSchema,
   ZodPipe,
 } from '../../core/http/validacao';
@@ -31,6 +35,7 @@ import {
   canalParaDominio,
   CanaisModule,
   CanaisService,
+  validarTaxasDoCanal,
 } from '../canais/canais.module';
 import {
   EstabelecimentosModule,
@@ -38,6 +43,23 @@ import {
 } from '../estabelecimentos/estabelecimentos.module';
 
 const precoSchema = z.strictObject({ valor: precoPraticadoSchema });
+const simulacaoSchema = z
+  .strictObject({
+    percentualMargemAlvo: percentualSchema.optional(),
+    percentualMaquininha: percentualSchema.optional(),
+    percentualCanal: percentualSchema.optional(),
+    ingrediente: z
+      .strictObject({ id: idSchema, precoEmbalagem: valorSchema })
+      .optional(),
+  })
+  .refine(
+    (dados) => Object.values(dados).some((valor) => valor !== undefined),
+    {
+      error: 'Informe pelo menos um ajuste para simular.',
+    },
+  );
+
+type EntradaSimulacao = z.infer<typeof simulacaoSchema>;
 
 @Injectable()
 class PrecosRepository {
@@ -101,6 +123,7 @@ class CalculoService {
     estabelecimentoId: string,
     receitaId: string,
     canalId: string,
+    simulacao?: EntradaSimulacao,
   ) {
     const [receita, canal, configuracao, precoPraticado] = await Promise.all([
       this.buscarReceita(estabelecimentoId, receitaId),
@@ -108,7 +131,38 @@ class CalculoService {
       this.estabelecimentos.obterConfiguracao(estabelecimentoId),
       this.precos.buscar(estabelecimentoId, receitaId, canalId),
     ]);
-    const custo = this.custos.calcular(receita);
+    const ajuste = simulacao?.ingrediente;
+    if (
+      ajuste &&
+      !receita.itens.some(({ ingrediente }) => ingrediente.id === ajuste.id)
+    ) {
+      throw new RecursoNaoEncontradoError(
+        'O ingrediente não pertence a esta receita.',
+      );
+    }
+    const itens = ajuste
+      ? receita.itens.map((item) =>
+          item.ingrediente.id === ajuste.id
+            ? {
+                ...item,
+                ingrediente: {
+                  ...item.ingrediente,
+                  precoEmbalagem: ajuste.precoEmbalagem,
+                },
+              }
+            : item,
+        )
+      : receita.itens;
+    const canalAjustado = {
+      ...canal,
+      percentualMaquininha:
+        simulacao?.percentualMaquininha ?? canal.percentualMaquininha,
+      percentualCanal: simulacao?.percentualCanal ?? canal.percentualCanal,
+    };
+    if (simulacao) validarTaxasDoCanal(canalAjustado.tipo, canalAjustado);
+    const percentualMargemAlvo =
+      simulacao?.percentualMargemAlvo ?? configuracao.percentualMargemAlvo;
+    const custo = this.custos.calcular({ ...receita, itens });
     const percentualDespesasFixas =
       this.precificacao.calcularPercentualDespesasFixas(
         configuracao.despesasFixasMensais,
@@ -118,11 +172,11 @@ class CalculoService {
       custoDiretoUnitario: custo.custoDiretoUnitario,
       percentualImpostos: configuracao.percentualImpostos,
       percentualDespesasFixas,
-      canal: canalParaDominio(canal),
+      canal: canalParaDominio(canalAjustado),
     };
     const sugestao = this.precificacao.calcularPrecoSugerido({
       ...entrada,
-      percentualMargemDesejada: configuracao.percentualMargemAlvo,
+      percentualMargemDesejada: percentualMargemAlvo,
     });
     const reais = precoPraticado
       ? this.precificacao.calcularMargemReal({ ...entrada, precoPraticado })
@@ -151,13 +205,13 @@ class CalculoService {
 
     return {
       receitaId,
-      canal,
+      canal: canalAjustado,
       rendimentoReal: custo.rendimentoReal.toFixed(),
       custoIngredientes: formatarDinheiro(custo.custoIngredientes),
       custoDiretoTotal: formatarDinheiro(custo.custoDiretoTotal),
       custoDiretoUnitario: formatarDinheiro(custo.custoDiretoUnitario),
       percentualDespesasFixas: percentualDespesasFixas.toFixed(2),
-      percentualMargemAlvo: configuracao.percentualMargemAlvo,
+      percentualMargemAlvo,
       percentualTotal: sugestao.percentualTotal.toFixed(2),
       precoSugerido: sugestao.precoSugerido.toFixed(2),
       precoPraticado,
@@ -195,6 +249,23 @@ class CalculoController {
     @Param('canalId', new ZodPipe(idSchema)) canalId: string,
   ) {
     return this.servico.calcular(usuario.estabelecimentoId, receitaId, canalId);
+  }
+
+  @Post('simulacao')
+  @HttpCode(200)
+  @ApiBodyZod(simulacaoSchema)
+  simular(
+    @Sessao() usuario: UsuarioSessao,
+    @Param('receitaId', new ZodPipe(idSchema)) receitaId: string,
+    @Param('canalId', new ZodPipe(idSchema)) canalId: string,
+    @Body(new ZodPipe(simulacaoSchema)) entrada: EntradaSimulacao,
+  ) {
+    return this.servico.calcular(
+      usuario.estabelecimentoId,
+      receitaId,
+      canalId,
+      entrada,
+    );
   }
 
   @Put('preco-praticado')
