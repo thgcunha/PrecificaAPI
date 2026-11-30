@@ -24,5 +24,21 @@ jobs:
       - run: npm run format:check
       - run: npm run lint
       - run: npm run build
+      - name: Preparar PostgreSQL descartável
+        env:
+          POSTGRES_PORT: '15432'
+        run: |
+          docker compose --env-file .env.example config --quiet
+          docker compose --env-file .env.example up -d --wait postgres
+      - name: Gerar senhas do seed
+        run: |
+          node -e 'const { randomBytes } = require("node:crypto"); for (const nome of ["SEED_ADMIN_PASSWORD", "SEED_OPERADOR_PASSWORD"]) console.log(nome + "=" + randomBytes(18).toString("hex"))' >> "$GITHUB_ENV"
+      - name: Aplicar migrations e seed
+        env:
+          DATABASE_URL: postgresql://precifica:precifica_local@127.0.0.1:15432/precifica
+        run: |
+          npm run db:migrate --workspace @precifica/api
+          npm run db:seed --workspace @precifica/api
       - run: npm test
-      - run: docker compose --env-file .env.example config --quiet
+        env:
+          DATABASE_TEST_URL: postgresql://precifica:precifica_local@127.0.0.1:15432/precifica

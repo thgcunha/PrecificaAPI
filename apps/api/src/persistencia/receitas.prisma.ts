@@ -1,14 +1,14 @@
-import type {
-  PaginatedResponse,
-  Paginacao,
-  Repository,
-} from '../common/repository';
+import type { PaginatedResponse, Paginacao } from '../common/repository';
 import { Prisma, type PrismaClient } from '../generated/prisma/client';
-import type { ReceitaCadastrada } from './contratos';
+import type {
+  DadosReceita,
+  ReceitaCadastrada,
+  RepositorioReceitas,
+} from './contratos';
 import { mapearIngrediente } from './ingredientes.prisma';
 import { parametrosPaginacao } from './paginacao';
 
-const incluirItens = {
+export const incluirItens = {
   itens: { include: { ingrediente: true }, orderBy: { ingredienteId: 'asc' } },
 } satisfies Prisma.ReceitaInclude;
 
@@ -16,7 +16,7 @@ type RegistroReceita = Prisma.ReceitaGetPayload<{
   include: typeof incluirItens;
 }>;
 
-function mapearReceita(registro: RegistroReceita): ReceitaCadastrada {
+export function mapearReceita(registro: RegistroReceita): ReceitaCadastrada {
   return {
     id: registro.id,
     nome: registro.nome,
@@ -38,7 +38,7 @@ function mapearReceita(registro: RegistroReceita): ReceitaCadastrada {
   };
 }
 
-export class ReceitasPrismaRepository implements Repository<ReceitaCadastrada> {
+export class ReceitasPrismaRepository implements RepositorioReceitas {
   constructor(private readonly prisma: PrismaClient) {}
 
   async buscarPorId(
@@ -50,6 +50,74 @@ export class ReceitasPrismaRepository implements Repository<ReceitaCadastrada> {
       include: incluirItens,
     });
     return registro ? mapearReceita(registro) : null;
+  }
+
+  async criar(
+    estabelecimentoId: string,
+    { itens, ...dados }: DadosReceita,
+  ): Promise<ReceitaCadastrada> {
+    return this.prisma.$transaction(async (tx) => {
+      const { id } = await tx.receita.create({
+        data: { estabelecimentoId, ...dados },
+      });
+      await tx.itemReceita.createMany({
+        data: itens.map((item) => ({
+          ...item,
+          estabelecimentoId,
+          receitaId: id,
+        })),
+      });
+      return mapearReceita(
+        await tx.receita.findUniqueOrThrow({
+          where: { id },
+          include: incluirItens,
+        }),
+      );
+    });
+  }
+
+  async editar(
+    estabelecimentoId: string,
+    id: string,
+    { itens, ...dados }: DadosReceita,
+  ): Promise<ReceitaCadastrada> {
+    return this.prisma.$transaction(async (tx) => {
+      const where = { estabelecimentoId_id: { estabelecimentoId, id } };
+      await tx.receita.update({ where, data: dados });
+      await tx.itemReceita.deleteMany({
+        where: { receitaId: id, estabelecimentoId },
+      });
+      await tx.itemReceita.createMany({
+        data: itens.map((item) => ({
+          ...item,
+          estabelecimentoId,
+          receitaId: id,
+        })),
+      });
+      return mapearReceita(
+        await tx.receita.findUniqueOrThrow({ where, include: incluirItens }),
+      );
+    });
+  }
+
+  async publicar(
+    estabelecimentoId: string,
+    id: string,
+    publicada: boolean,
+  ): Promise<ReceitaCadastrada> {
+    return mapearReceita(
+      await this.prisma.receita.update({
+        where: { estabelecimentoId_id: { estabelecimentoId, id } },
+        data: { publicada },
+        include: incluirItens,
+      }),
+    );
+  }
+
+  excluir(estabelecimentoId: string, id: string) {
+    return this.prisma.receita.delete({
+      where: { estabelecimentoId_id: { estabelecimentoId, id } },
+    });
   }
 
   async listar(

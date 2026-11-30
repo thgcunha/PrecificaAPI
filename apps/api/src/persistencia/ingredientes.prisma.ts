@@ -7,6 +7,7 @@ import {
   type PrismaClient,
 } from '../generated/prisma/client';
 import type {
+  DadosIngrediente,
   IngredienteCadastrado,
   RepositorioIngredientes,
 } from './contratos';
@@ -68,6 +69,57 @@ export class IngredientesPrismaRepository implements RepositorioIngredientes {
       tamanho: take,
       total,
     };
+  }
+
+  async criar(
+    estabelecimentoId: string,
+    dados: DadosIngrediente,
+  ): Promise<IngredienteCadastrado> {
+    return mapearIngrediente(
+      await this.prisma.ingrediente.create({
+        data: { estabelecimentoId, ...dados },
+      }),
+    );
+  }
+
+  async editar(
+    estabelecimentoId: string,
+    id: string,
+    dados: Omit<DadosIngrediente, 'precoEmbalagem'>,
+  ): Promise<IngredienteCadastrado> {
+    const where = { estabelecimentoId_id: { estabelecimentoId, id } };
+    return mapearIngrediente(
+      await this.prisma.ingrediente.update({ where, data: dados }),
+    );
+  }
+
+  excluir(estabelecimentoId: string, id: string) {
+    return this.prisma.ingrediente.delete({
+      where: { estabelecimentoId_id: { estabelecimentoId, id } },
+    });
+  }
+
+  async buscarVarios(
+    estabelecimentoId: string,
+    ids: string[],
+  ): Promise<IngredienteCadastrado[]> {
+    const registros = await this.prisma.ingrediente.findMany({
+      where: { estabelecimentoId, id: { in: ids } },
+    });
+    return registros.map(mapearIngrediente);
+  }
+
+  async historico(estabelecimentoId: string, id: string) {
+    const registros = await this.prisma.historicoPrecoIngrediente.findMany({
+      where: { ingredienteId: id, ingrediente: { estabelecimentoId } },
+      orderBy: [{ registradoEm: 'desc' }, { id: 'asc' }],
+      take: 50,
+    });
+    return registros.map(({ precoAnterior, precoNovo, registradoEm }) => ({
+      precoAnterior: precoAnterior.toFixed(),
+      precoNovo: precoNovo.toFixed(),
+      registradoEm,
+    }));
   }
 
   async atualizarPreco(
