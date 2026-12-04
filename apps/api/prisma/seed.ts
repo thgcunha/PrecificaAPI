@@ -289,8 +289,9 @@ async function main(): Promise<void> {
         hash(senhaAdmin, 12),
         hash(senhaOperador, 12),
       ]);
-      await prisma.$transaction((tx) =>
-        semearEstabelecimento(tx, demonstracao, { admin, operador }),
+      await prisma.$transaction(
+        (tx) => semearEstabelecimento(tx, demonstracao, { admin, operador }),
+        { timeout: 60_000 },
       );
     }
     console.log(
