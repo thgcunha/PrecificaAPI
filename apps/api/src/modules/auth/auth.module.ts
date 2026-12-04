@@ -10,7 +10,7 @@ import {
 } from '@nestjs/common';
 import { APP_GUARD } from '@nestjs/core';
 import { JwtModule, JwtService } from '@nestjs/jwt';
-import { ApiTags } from '@nestjs/swagger';
+import { ApiTags, ApiTooManyRequestsResponse } from '@nestjs/swagger';
 import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
 import { compare, hash } from 'bcryptjs';
 import { randomBytes } from 'node:crypto';
@@ -43,18 +43,19 @@ class AuthService {
       registro?.senhaHash ?? (await this.hashVazio),
     );
     if (!registro || !senhaCorreta) {
-      throw new UnauthorizedException('E-mail ou senha inválidos.');
+      throw new UnauthorizedException('E-mail ou senha incorretos');
     }
 
-    const { id, estabelecimentoId, nome, perfil } = registro;
+    const { senhaHash, ...usuario } = registro;
+    await this.usuarios.registrarAcesso(usuario.id);
     return {
       accessToken: await this.jwt.signAsync({
-        sub: id,
-        versao: versaoDaSessao(registro.senhaHash),
+        sub: usuario.id,
+        versao: versaoDaSessao(senhaHash),
       }),
       tokenType: 'Bearer',
       expiresIn: 3600,
-      usuario: { id, estabelecimentoId, nome, email: registro.email, perfil },
+      usuario,
     };
   }
 }
@@ -68,6 +69,9 @@ class AuthController {
   @HttpCode(200)
   @Publico()
   @UseGuards(ThrottlerGuard)
+  @ApiTooManyRequestsResponse({
+    description: 'Limite de tentativas de login atingido.',
+  })
   @ApiBodyZod(loginSchema)
   login(@Body(new ZodPipe(loginSchema)) entrada: z.infer<typeof loginSchema>) {
     return this.auth.autenticar(entrada);

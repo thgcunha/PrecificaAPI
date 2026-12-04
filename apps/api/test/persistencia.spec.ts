@@ -191,9 +191,9 @@ suite('persistência no PostgreSQL com o seed de demonstração', () => {
     const resumo = new RelatoriosPrismaRepository(prisma);
     const canal = await prisma.canalVenda.findUniqueOrThrow({
       where: {
-        estabelecimentoId_tipo: {
+        estabelecimentoId_modelo: {
           estabelecimentoId: salgadosId,
-          tipo: 'BALCAO',
+          modelo: 'BALCAO',
         },
       },
     });

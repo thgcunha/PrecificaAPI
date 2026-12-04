@@ -1,3 +1,4 @@
+import { modelosCanal } from '../src/domain/catalogo-canais';
 import { hash } from 'bcryptjs';
 import { z } from 'zod';
 import {
@@ -70,16 +71,16 @@ async function provisionar(): Promise<void> {
           email,
           nome: entrada.PROVISION_ADMIN_NOME,
           senhaHash,
+          precisaTrocarSenha: true,
           perfil: 'ADMIN',
         },
       });
       await tx.canalVenda.createMany({
-        data: [
-          { estabelecimentoId, tipo: 'BALCAO', nome: 'Balcão' },
-          { estabelecimentoId, tipo: 'MAQUININHA', nome: 'Maquininha' },
-          { estabelecimentoId, tipo: 'IFOOD', nome: 'iFood' },
-          { estabelecimentoId, tipo: 'WHATSAPP', nome: 'WhatsApp' },
-        ],
+        data: modelosCanal.slice(0, 4).map((canal, ordem) => ({
+          estabelecimentoId,
+          ...canal,
+          ordem: ordem * 10,
+        })),
       });
     });
     console.log(

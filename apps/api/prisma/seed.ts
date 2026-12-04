@@ -1,3 +1,4 @@
+import { modelosCanal } from '../src/domain/catalogo-canais';
 import { hash } from 'bcryptjs';
 import {
   carregarAmbienteLocal,
@@ -32,7 +33,7 @@ const demonstracoes: readonly EstabelecimentoDemo[] = [
     receita: 'Coxinha de frango',
     rendimento: '100',
     precoBalcao: '3.50',
-    precoIfood: '6.10',
+    precoIfood: '3.90',
     insumos: [
       {
         nome: 'Farinha de trigo',
@@ -126,33 +127,6 @@ const demonstracoes: readonly EstabelecimentoDemo[] = [
   },
 ];
 
-const canais = [
-  {
-    tipo: 'BALCAO',
-    nome: 'Balcão',
-    percentualMaquininha: '0',
-    percentualCanal: '0',
-  },
-  {
-    tipo: 'MAQUININHA',
-    nome: 'Maquininha',
-    percentualMaquininha: '3',
-    percentualCanal: '0',
-  },
-  {
-    tipo: 'IFOOD',
-    nome: 'iFood',
-    percentualMaquininha: '0',
-    percentualCanal: '25',
-  },
-  {
-    tipo: 'WHATSAPP',
-    nome: 'WhatsApp',
-    percentualMaquininha: '0',
-    percentualCanal: '0',
-  },
-] as const;
-
 function lerSenha(
   chave: 'SEED_ADMIN_PASSWORD' | 'SEED_OPERADOR_PASSWORD',
 ): string {
@@ -206,7 +180,7 @@ async function semearEstabelecimento(
   for (const usuario of usuarios) {
     await tx.usuario.upsert({
       where: { email: usuario.email },
-      create: { estabelecimentoId, ...usuario },
+      create: { estabelecimentoId, ...usuario, precisaTrocarSenha: true },
       update: {},
     });
   }
@@ -221,6 +195,11 @@ async function semearEstabelecimento(
       descricao: 'Produto fictício para demonstração da precificação.',
       rendimentoTeorico: demo.rendimento,
       publicada: true,
+      ...(demo.slug === 'salgados-demo' && {
+        custoEmbalagem: '20',
+        custoGasEnergia: '15',
+        custoMaoDeObra: '45',
+      }),
     },
     update: {},
   });
@@ -254,15 +233,29 @@ async function semearEstabelecimento(
     });
   }
 
-  for (const canal of canais) {
+  for (const [indice, canal] of modelosCanal.entries()) {
+    const ativo = indice < 4;
+    const taxasDemo =
+      canal.modelo === 'IFOOD'
+        ? { comissao: '25' }
+        : canal.modelo === 'MAQUININHA'
+          ? { taxaPagamento: '3' }
+          : {};
     const { id: canalVendaId } = await tx.canalVenda.upsert({
       where: {
-        estabelecimentoId_tipo: { estabelecimentoId, tipo: canal.tipo },
+        estabelecimentoId_modelo: { estabelecimentoId, modelo: canal.modelo },
       },
-      create: { estabelecimentoId, ...canal },
+      create: {
+        estabelecimentoId,
+        ...canal,
+        ...taxasDemo,
+        ativo,
+        ordem: indice * 10,
+      },
       update: {},
     });
-    const valor = canal.tipo === 'IFOOD' ? demo.precoIfood : demo.precoBalcao;
+    if (!ativo) continue;
+    const valor = canal.modelo === 'IFOOD' ? demo.precoIfood : demo.precoBalcao;
 
     await tx.precoPraticado.upsert({
       where: { receitaId_canalVendaId: { receitaId, canalVendaId } },

@@ -19,6 +19,7 @@ import {
 } from '../../core/http/validacao';
 import { BancoPrisma } from '../../core/prisma/persistencia.module';
 import { RecursoNaoEncontradoError } from '../../domain/erros';
+import { PrecificacaoService } from '../../domain/precificacao';
 import type { ConfiguracaoCusto } from '../../generated/prisma/client';
 import { Sessao, SomenteAdmin } from '../auth/acesso.guard';
 import type { UsuarioSessao } from '../auth/usuarios.repository';
@@ -30,6 +31,7 @@ const configuracaoSchema = z.strictObject({
   percentualImpostos: percentualSchema,
   percentualMargemAlvo: percentualSchema,
 });
+const precificacao = new PrecificacaoService();
 
 export function mapearConfiguracao(registro: ConfiguracaoCusto) {
   return {
@@ -37,6 +39,12 @@ export function mapearConfiguracao(registro: ConfiguracaoCusto) {
     faturamentoMensal: registro.faturamentoMensal.toFixed(),
     percentualImpostos: registro.percentualImpostos.toFixed(),
     percentualMargemAlvo: registro.percentualMargemAlvo.toFixed(),
+    percentualDespesasFixas: precificacao
+      .calcularPercentualDespesasFixas(
+        registro.despesasFixasMensais.toFixed(),
+        registro.faturamentoMensal.toFixed(),
+      )
+      .toFixed(2),
   };
 }
 
@@ -56,6 +64,29 @@ class EstabelecimentosRepository {
       where: { id },
       data: { nome },
     });
+  }
+
+  async indicadores(estabelecimentoId: string) {
+    const [acesso, ingredientes, receitas, registros] =
+      await this.banco.client.$transaction([
+        this.banco.client.usuario.aggregate({
+          where: { estabelecimentoId },
+          _max: { ultimoAcessoEm: true },
+        }),
+        this.banco.client.ingrediente.count({ where: { estabelecimentoId } }),
+        this.banco.client.receita.count({ where: { estabelecimentoId } }),
+        this.banco.client.$queryRaw<Array<{ total: number }>>`
+        SELECT count(*)::integer AS total FROM "RegistroPrecoSalvo"
+        WHERE "estabelecimentoId" = ${estabelecimentoId}::uuid
+        AND "registradoEm" >= (date_trunc('month', now() AT TIME ZONE 'America/Sao_Paulo') AT TIME ZONE 'America/Sao_Paulo')
+      `,
+      ]);
+    return {
+      ultimoAcessoEm: acesso._max.ultimoAcessoEm,
+      ingredientes,
+      receitas,
+      precosSalvosNoMes: registros[0]?.total ?? 0,
+    };
   }
 
   buscarConfiguracao(estabelecimentoId: string) {
@@ -92,6 +123,10 @@ export class EstabelecimentosService {
     return this.repositorio.editar(id, nome);
   }
 
+  indicadores(estabelecimentoId: string) {
+    return this.repositorio.indicadores(estabelecimentoId);
+  }
+
   async obterConfiguracao(id: string) {
     const registro = await this.repositorio.buscarConfiguracao(id);
     if (!registro)
@@ -120,6 +155,12 @@ class EstabelecimentosController {
   @Get()
   atual(@Sessao() usuario: UsuarioSessao) {
     return this.servico.atual(usuario.estabelecimentoId);
+  }
+
+  @Get('indicadores')
+  @SomenteAdmin()
+  indicadores(@Sessao() usuario: UsuarioSessao) {
+    return this.servico.indicadores(usuario.estabelecimentoId);
   }
 
   @Patch()

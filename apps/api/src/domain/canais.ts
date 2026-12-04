@@ -11,6 +11,60 @@ export abstract class CanalDeVenda {
   abstract calcularTaxas(): TaxasCanal;
 }
 
+export const categoriasCanal = [
+  'PRESENCIAL',
+  'MARKETPLACE',
+  'CARDAPIO_DIGITAL',
+  'ENTREGA_PROPRIA',
+  'PERSONALIZADO',
+] as const;
+export type CategoriaCanal = (typeof categoriasCanal)[number];
+
+export interface TarifasCanal {
+  comissao: EntradaDecimal;
+  taxaPagamento: EntradaDecimal;
+  taxaEntrega: EntradaDecimal;
+}
+
+abstract class CanalParametrizado extends CanalDeVenda {
+  constructor(private readonly tarifas: TarifasCanal) {
+    super();
+  }
+
+  calcularTaxas(): TaxasCanal {
+    const percentualMaquininha = validarPercentual(
+      this.tarifas.taxaPagamento,
+      'Taxa de pagamento',
+    );
+    const percentualCanal = somarPercentuais(
+      validarPercentual(this.tarifas.comissao, 'Comissão'),
+      validarPercentual(this.tarifas.taxaEntrega, 'Taxa de entrega'),
+    );
+    somarPercentuais(percentualMaquininha, percentualCanal);
+    return { percentualMaquininha, percentualCanal };
+  }
+}
+
+export class CanalPresencial extends CanalParametrizado {}
+export class CanalMarketplace extends CanalParametrizado {}
+export class CanalCardapioDigital extends CanalParametrizado {}
+export class CanalEntregaPropria extends CanalParametrizado {}
+export class CanalPersonalizado extends CanalParametrizado {}
+
+const classesCanal = {
+  PRESENCIAL: CanalPresencial,
+  MARKETPLACE: CanalMarketplace,
+  CARDAPIO_DIGITAL: CanalCardapioDigital,
+  ENTREGA_PROPRIA: CanalEntregaPropria,
+  PERSONALIZADO: CanalPersonalizado,
+} satisfies Record<CategoriaCanal, typeof CanalParametrizado>;
+
+export function canalParaDominio(
+  canal: TarifasCanal & { tipo: CategoriaCanal },
+): CanalDeVenda {
+  return new classesCanal[canal.tipo](canal);
+}
+
 export class Balcao extends CanalDeVenda {
   calcularTaxas(): TaxasCanal {
     const zero = decimal('0', 'Taxa de balcão');

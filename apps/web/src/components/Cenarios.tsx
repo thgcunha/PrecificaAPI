@@ -1,5 +1,8 @@
+import { ajudaTaxas, avisoTaxaZero } from '../lib/canais';
+import { Select } from './ui/Select';
 import { useState, type FormEvent } from 'react';
-import { Campo, Erro, Janela } from './ui';
+import { Campo, Erro, Janela, Tabela } from './ui';
+import { SituacaoMargem } from './Rentabilidade';
 import { useConsulta } from '../hooks/useConsulta';
 import { useAcao } from '../hooks/useAcao';
 import { api } from '../lib/api';
@@ -13,9 +16,16 @@ function LinhaCanal({ receitaId, canal }: { receitaId: string; canal: Canal }) {
   const dado = consulta.dados;
   return (
     <tr>
-      <th scope="row">{canal.nome}</th>
+      <th scope="row">
+        {canal.nome}
+        {canal.taxaNaoConfigurada && (
+          <small className="etiqueta etiqueta-amarela" title={avisoTaxaZero}>
+            Taxa não configurada
+          </small>
+        )}
+      </th>
       {consulta.carregando || consulta.erro ? (
-        <td colSpan={3}>
+        <td colSpan={6}>
           {consulta.carregando ? (
             'Carregando…'
           ) : (
@@ -24,9 +34,31 @@ function LinhaCanal({ receitaId, canal }: { receitaId: string; canal: Canal }) {
         </td>
       ) : (
         <>
-          <td>{moeda(dado?.precoSugerido)}</td>
-          <td>{moeda(dado?.precoPraticado)}</td>
-          <td>{percentual(dado?.percentualMargemReal)}</td>
+          <td className="numero">{moeda(dado?.precoSugerido)}</td>
+          <td className="numero">
+            {dado?.precoPraticado == null
+              ? 'Sem preço'
+              : moeda(dado.precoPraticado)}
+          </td>
+          <td className="numero">{percentual(canal.taxaTotal)}</td>
+          <td className="numero">
+            {dado?.lucroUnitario == null
+              ? 'Sem preço'
+              : moeda(dado.lucroUnitario)}
+          </td>
+          <td className="numero">
+            {dado?.percentualMargemReal == null
+              ? 'Sem preço'
+              : percentual(dado.percentualMargemReal)}
+          </td>
+          <td>
+            {dado && (
+              <SituacaoMargem
+                margem={dado.percentualMargemReal}
+                meta={dado.percentualMargemAlvo}
+              />
+            )}
+          </td>
         </>
       )}
     </tr>
@@ -43,25 +75,38 @@ export function CompararCanais({
   fechar(): void;
 }) {
   return (
-    <Janela titulo="Comparar canais" fechar={fechar}>
-      <p className="texto-suave">{receita.nome}</p>
-      <div className="tabela-scroll">
-        <table>
-          <thead>
-            <tr>
-              <th>Canal</th>
-              <th>Sugerido</th>
-              <th>Praticado</th>
-              <th>Margem real</th>
-            </tr>
-          </thead>
-          <tbody>
-            {canais.map((canal) => (
-              <LinhaCanal key={canal.id} receitaId={receita.id} canal={canal} />
-            ))}
-          </tbody>
-        </table>
-      </div>
+    <Janela titulo="Comparar canais" fechar={fechar} variante="larga">
+      <p className="texto-suave">
+        {receita.nome}. {ajudaTaxas}
+      </p>
+      <Tabela titulo="Preços e margens por canal">
+        <thead>
+          <tr>
+            <th>Canal</th>
+            <th scope="col" className="numero">
+              Preço sugerido
+            </th>
+            <th scope="col" className="numero">
+              Preço praticado
+            </th>
+            <th scope="col" className="numero">
+              Taxa total
+            </th>
+            <th scope="col" className="numero">
+              Lucro por unidade
+            </th>
+            <th scope="col" className="numero">
+              Margem real
+            </th>
+            <th scope="col">Situação</th>
+          </tr>
+        </thead>
+        <tbody>
+          {canais.map((canal) => (
+            <LinhaCanal key={canal.id} receitaId={receita.id} canal={canal} />
+          ))}
+        </tbody>
+      </Tabela>
     </Janela>
   );
 }
@@ -82,17 +127,13 @@ export function SimularCenario({
   const [margem, setMargem] = useState(
     decimalVisivel(calculo.percentualMargemAlvo),
   );
-  const [maquininha, setMaquininha] = useState(
-    decimalVisivel(calculo.canal.percentualMaquininha),
-  );
-  const [taxa, setTaxa] = useState(
-    decimalVisivel(calculo.canal.percentualCanal),
-  );
+  const [taxas, setTaxas] = useState({
+    comissao: decimalVisivel(calculo.canal.comissao),
+    taxaPagamento: decimalVisivel(calculo.canal.taxaPagamento),
+    taxaEntrega: decimalVisivel(calculo.canal.taxaEntrega),
+  });
   const [resultado, setResultado] = useState<Calculo>();
   const acao = useAcao();
-  const tipo = calculo.canal.tipo;
-  const permiteMaquininha = tipo === 'MAQUININHA' || tipo === 'IFOOD';
-  const permiteTaxa = tipo === 'IFOOD' || tipo === 'WHATSAPP';
 
   async function calcular(e: FormEvent) {
     e.preventDefault();
@@ -100,12 +141,9 @@ export function SimularCenario({
     await acao.executar(async (token) => {
       const corpo = {
         percentualMargemAlvo: lerDecimal(margem, 'Margem desejada'),
-        ...(permiteMaquininha && {
-          percentualMaquininha: lerDecimal(maquininha, 'Taxa da maquininha'),
-        }),
-        ...(permiteTaxa && {
-          percentualCanal: lerDecimal(taxa, 'Taxa do canal'),
-        }),
+        comissao: lerDecimal(taxas.comissao, 'Comissão'),
+        taxaPagamento: lerDecimal(taxas.taxaPagamento, 'Taxa de pagamento'),
+        taxaEntrega: lerDecimal(taxas.taxaEntrega, 'Taxa de entrega'),
         ...(ingredienteId && {
           ingrediente: {
             id: ingredienteId,
@@ -126,11 +164,14 @@ export function SimularCenario({
   return (
     <Janela titulo="Simular cenário" fechar={fechar}>
       <p className="texto-suave">
-        Teste valores para {calculo.canal.nome}. A simulação mantém os cadastros
-        atuais.
+        Teste valores para {calculo.canal.nome}. O cenário é uma prévia sem
+        gravação.
       </p>
       <form className="pilha" onSubmit={(e) => void calcular(e)}>
-        <div className="linha-campos">
+        <fieldset
+          className="linha-campos grupo-sem-borda"
+          disabled={acao.ocupado}
+        >
           <Campo titulo="Margem desejada (%)">
             <input
               inputMode="decimal"
@@ -142,56 +183,50 @@ export function SimularCenario({
               }}
             />
           </Campo>
-          {permiteMaquininha && (
-            <Campo titulo="Taxa da maquininha (%)">
+          {(
+            [
+              ['comissao', 'Comissão (%)'],
+              ['taxaPagamento', 'Taxa de pagamento (%)'],
+              ['taxaEntrega', 'Taxa de entrega (%)'],
+            ] as const
+          ).map(([chave, rotulo]) => (
+            <Campo key={chave} titulo={rotulo}>
               <input
                 required
                 inputMode="decimal"
-                value={maquininha}
+                value={taxas[chave]}
                 onChange={(e) => {
-                  setMaquininha(e.target.value);
+                  setTaxas((atual) => ({ ...atual, [chave]: e.target.value }));
                   setResultado(undefined);
                 }}
               />
             </Campo>
-          )}
-          {permiteTaxa && (
-            <Campo titulo="Taxa do canal (%)">
-              <input
-                required
-                inputMode="decimal"
-                value={taxa}
-                onChange={(e) => {
-                  setTaxa(e.target.value);
-                  setResultado(undefined);
-                }}
-              />
-            </Campo>
-          )}
-          <Campo titulo="Ingrediente para simular">
-            <select
-              value={ingredienteId}
-              onChange={(e) => {
-                const escolhido = receita.itens.find(
-                  ({ ingrediente }) => ingrediente.id === e.target.value,
-                );
-                setIngredienteId(e.target.value);
-                setPreco(
-                  escolhido
-                    ? decimalVisivel(escolhido.ingrediente.precoEmbalagem)
-                    : '',
-                );
-                setResultado(undefined);
-              }}
-            >
-              <option value="">Manter os valores dos ingredientes</option>
-              {receita.itens.map(({ ingrediente }) => (
-                <option key={ingrediente.id} value={ingrediente.id}>
-                  {ingrediente.nome}
-                </option>
-              ))}
-            </select>
-          </Campo>
+          ))}
+          <Select
+            label="Ingrediente para simular"
+            searchable
+            disabled={acao.ocupado}
+            value={ingredienteId}
+            options={[
+              { value: '', label: 'Manter os valores dos ingredientes' },
+              ...receita.itens.map(({ ingrediente }) => ({
+                value: ingrediente.id,
+                label: ingrediente.nome,
+              })),
+            ]}
+            onChange={(value) => {
+              const escolhido = receita.itens.find(
+                ({ ingrediente }) => ingrediente.id === value,
+              );
+              setIngredienteId(value);
+              setPreco(
+                escolhido
+                  ? decimalVisivel(escolhido.ingrediente.precoEmbalagem)
+                  : '',
+              );
+              setResultado(undefined);
+            }}
+          />
           {ingredienteId && (
             <Campo titulo="Preço simulado da embalagem (R$)">
               <input
@@ -205,15 +240,18 @@ export function SimularCenario({
               />
             </Campo>
           )}
-        </div>
+        </fieldset>
         <Erro mensagem={acao.erro} />
         <button className="botao" disabled={acao.ocupado}>
           {acao.ocupado ? 'Calculando…' : 'Calcular cenário'}
         </button>
       </form>
       {resultado && (
-        <div className="tabela-scroll resultado-simulacao" role="status">
-          <table>
+        <div className="resultado-simulacao">
+          <p role="status" className="texto-suave">
+            Cenário calculado.
+          </p>
+          <Tabela titulo="Valores atuais e simulados">
             <thead>
               <tr>
                 <th>Indicador</th>
@@ -236,11 +274,19 @@ export function SimularCenario({
               </tr>
               <tr>
                 <th scope="row">Margem no preço praticado</th>
-                <td>{percentual(calculo.percentualMargemReal)}</td>
-                <td>{percentual(resultado.percentualMargemReal)}</td>
+                <td>
+                  {calculo.percentualMargemReal === null
+                    ? 'Sem preço'
+                    : percentual(calculo.percentualMargemReal)}
+                </td>
+                <td>
+                  {resultado.percentualMargemReal === null
+                    ? 'Sem preço'
+                    : percentual(resultado.percentualMargemReal)}
+                </td>
               </tr>
             </tbody>
-          </table>
+          </Tabela>
         </div>
       )}
     </Janela>

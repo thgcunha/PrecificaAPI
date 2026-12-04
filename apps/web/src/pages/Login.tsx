@@ -1,77 +1,166 @@
-import { ArrowRight, Eye, EyeOff } from 'lucide-react';
-import { useState, type FormEvent } from 'react';
-import { Navigate } from 'react-router-dom';
-import { Campo, Erro, Marca } from '../components/ui';
+import { ArrowUpRight, LoaderCircle } from 'lucide-react';
+import {
+  useEffect,
+  useRef,
+  useState,
+  type FormEvent,
+  type KeyboardEvent,
+} from 'react';
+import { Link, Navigate } from 'react-router-dom';
+import { LayoutAcesso } from '../components/LayoutAcesso';
+import { Campo, CampoSenha, Erro, Sucesso } from '../components/ui';
 import { useSessao } from '../hooks/sessao';
-import { mensagemDeErro } from '../lib/api';
+import { ErroApi } from '../lib/api';
+import { avisoSenhaAlterada } from '../lib/feedback';
+
+const slugCatalogo =
+  import.meta.env.VITE_CATALOGO_SLUG?.trim() || 'salgados-demo';
+
+function mensagemLogin(erro: unknown) {
+  if (erro instanceof ErroApi) {
+    if (erro.status === 401) return 'E-mail ou senha incorretos';
+    if (erro.status === 0)
+      return 'Não foi possível conectar ao servidor. Confira a conexão e tente novamente.';
+    if (erro.status === 400)
+      return 'Confira o e-mail e a senha e tente novamente.';
+    if (erro.status === 429)
+      return 'Muitas tentativas seguidas. Aguarde um minuto para tentar novamente.';
+  }
+  return 'Não foi possível entrar na sua conta neste momento. Tente novamente.';
+}
 
 export function LoginPage() {
   const { sessao, entrar } = useSessao();
+  const [senhaAlterada] = useState(
+    () => sessionStorage.getItem(avisoSenhaAlterada) === '1',
+  );
   const [email, setEmail] = useState('');
   const [senha, setSenha] = useState('');
-  const [visivel, setVisivel] = useState(false);
   const [ocupado, setOcupado] = useState(false);
-  const [erro, setErro] = useState<string>();
-  if (sessao) return <Navigate to="/" replace />;
+  const [servidorLento, setServidorLento] = useState(false);
+  const [capsLock, setCapsLock] = useState(false);
+  const [erro, setErro] = useState<{
+    mensagem: string;
+    credenciais: boolean;
+  }>();
+  const emAndamento = useRef(false);
+
+  useEffect(() => {
+    if (senhaAlterada) sessionStorage.removeItem(avisoSenhaAlterada);
+  }, [senhaAlterada]);
+
+  useEffect(() => {
+    if (!ocupado) return;
+    const timer = window.setTimeout(() => setServidorLento(true), 5000);
+    return () => window.clearTimeout(timer);
+  }, [ocupado]);
+
+  if (sessao)
+    return (
+      <Navigate
+        to={sessao.usuario.precisaTrocarSenha ? '/trocar-senha' : '/'}
+        replace
+      />
+    );
 
   async function submit(e: FormEvent) {
     e.preventDefault();
+    if (emAndamento.current) return;
+    emAndamento.current = true;
     setErro(undefined);
     setOcupado(true);
     try {
       await entrar(email.trim(), senha);
-    } catch (erro) {
-      setErro(mensagemDeErro(erro));
+    } catch (causa) {
+      setErro({
+        mensagem: mensagemLogin(causa),
+        credenciais: causa instanceof ErroApi && causa.status === 401,
+      });
+    } finally {
+      emAndamento.current = false;
+      setServidorLento(false);
       setOcupado(false);
     }
   }
 
+  function verificarCapsLock(e: KeyboardEvent<HTMLInputElement>) {
+    setCapsLock(e.getModifierState('CapsLock'));
+  }
+
+  const invalidos = erro?.credenciais;
+  const descricaoSenha = [invalidos && 'erro-login', capsLock && 'login-caps']
+    .filter(Boolean)
+    .join(' ');
+
   return (
-    <main className="login">
-      <div className="login-foto" aria-hidden="true" />
-      <section className="login-painel">
-        <Marca />
-        <div className="login-form">
-          <h1>Entre na sua conta</h1>
-          <p>Acesse seus ingredientes, receitas e preços por canal.</p>
-          <form className="pilha" onSubmit={(e) => void submit(e)}>
-            <Campo titulo="E-mail">
-              <input
-                type="email"
-                autoComplete="username"
-                required
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                placeholder="voce@exemplo.com"
-              />
-            </Campo>
-            <Campo titulo="Senha">
-              <div className="senha">
-                <input
-                  type={visivel ? 'text' : 'password'}
-                  autoComplete="current-password"
-                  required
-                  value={senha}
-                  onChange={(e) => setSenha(e.target.value)}
-                  placeholder="Digite sua senha"
-                />
-                <button
-                  className="botao-icone"
-                  type="button"
-                  aria-label={visivel ? 'Ocultar senha' : 'Mostrar senha'}
-                  onClick={() => setVisivel(!visivel)}
-                >
-                  {visivel ? <EyeOff size={19} /> : <Eye size={19} />}
-                </button>
-              </div>
-            </Campo>
-            <Erro mensagem={erro} />
-            <button className="botao" disabled={ocupado}>
-              {ocupado ? 'Entrando…' : 'Entrar'} <ArrowRight size={19} />
-            </button>
-          </form>
+    <LayoutAcesso
+      titulo="Entre na sua conta"
+      descricao="Descubra quanto você realmente lucra em cada produto."
+    >
+      {senhaAlterada && (
+        <Sucesso mensagem="Senha atualizada. Entre com a nova senha." />
+      )}
+      <form className="pilha" onSubmit={(e) => void submit(e)}>
+        <Campo titulo="E-mail">
+          <input
+            type="email"
+            autoComplete="email"
+            autoFocus
+            required
+            maxLength={254}
+            value={email}
+            onChange={(e) => setEmail(e.target.value)}
+            placeholder="voce@exemplo.com"
+            aria-invalid={invalidos || undefined}
+            aria-describedby={invalidos ? 'erro-login' : undefined}
+          />
+        </Campo>
+        <div className="pilha-compacta">
+          <CampoSenha
+            titulo="Senha"
+            autoComplete="current-password"
+            required
+            maxLength={72}
+            value={senha}
+            onChange={(e) => setSenha(e.target.value)}
+            placeholder="Digite sua senha"
+            aria-invalid={invalidos || undefined}
+            aria-describedby={descricaoSenha || undefined}
+            onKeyDown={verificarCapsLock}
+            onKeyUp={verificarCapsLock}
+            onBlur={() => setCapsLock(false)}
+          />
+          {capsLock && (
+            <p id="login-caps" className="login-caps" role="status">
+              Caps Lock ligado.
+            </p>
+          )}
         </div>
-      </section>
-    </main>
+        <Erro id="erro-login" mensagem={erro?.mensagem} />
+        <button type="submit" className="botao" disabled={ocupado}>
+          {ocupado && (
+            <LoaderCircle
+              className="login-spinner"
+              size={18}
+              aria-hidden="true"
+            />
+          )}
+          {ocupado ? 'Entrando...' : 'Entrar'}
+        </button>
+        {servidorLento && (
+          <p role="status" className="login-espera">
+            O servidor está iniciando, aguarde um instante.
+          </p>
+        )}
+      </form>
+      <div className="login-ajuda">
+        <p>
+          Esqueceu a senha? Fale com o administrador do seu estabelecimento.
+        </p>
+        <Link to={`/catalogo/${encodeURIComponent(slugCatalogo)}`}>
+          Ver catálogo de produtos <ArrowUpRight size={16} aria-hidden="true" />
+        </Link>
+      </div>
+    </LayoutAcesso>
   );
 }

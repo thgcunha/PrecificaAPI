@@ -3,6 +3,13 @@ import {
   Ifood,
   Maquininha,
   WhatsApp,
+  CanalPresencial,
+  CanalMarketplace,
+  CanalCardapioDigital,
+  CanalEntregaPropria,
+  CanalPersonalizado,
+  canalParaDominio,
+  type CategoriaCanal,
   type CanalDeVenda,
 } from '../../src/domain/canais';
 import { PercentuaisInvalidosError } from '../../src/domain/erros';
@@ -32,4 +39,42 @@ describe('polimorfismo dos canais de venda', () => {
   ])('rejeita taxa inválida no canal %#', (canal) => {
     expect(() => canal.calcularTaxas()).toThrow(PercentuaisInvalidosError);
   });
+});
+
+describe('categorias parametrizadas de canais', () => {
+  const casos = [
+    ['PRESENCIAL', CanalPresencial],
+    ['MARKETPLACE', CanalMarketplace],
+    ['CARDAPIO_DIGITAL', CanalCardapioDigital],
+    ['ENTREGA_PROPRIA', CanalEntregaPropria],
+    ['PERSONALIZADO', CanalPersonalizado],
+  ] as const satisfies readonly (readonly [
+    CategoriaCanal,
+    typeof CanalPresencial,
+  ])[];
+
+  it.each(casos)(
+    'cria %s e soma comissão, pagamento e entrega',
+    (tipo, Classe) => {
+      const canal = canalParaDominio({
+        tipo,
+        comissao: '0.1',
+        taxaPagamento: '3.2',
+        taxaEntrega: '4.5',
+      });
+      expect(canal).toBeInstanceOf(Classe);
+      const taxas = canal.calcularTaxas();
+      expect(
+        taxas.percentualMaquininha.plus(taxas.percentualCanal).toFixed(),
+      ).toBe('7.8');
+      expect(() =>
+        canalParaDominio({
+          tipo,
+          comissao: '90',
+          taxaPagamento: '5',
+          taxaEntrega: '5',
+        }).calcularTaxas(),
+      ).toThrow(PercentuaisInvalidosError);
+    },
+  );
 });

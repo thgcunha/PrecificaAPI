@@ -1,5 +1,7 @@
+import { ConflictException } from '@nestjs/common';
 import type { PaginatedResponse, Paginacao } from '../common/repository';
 import { decimalNaoNegativo, type EntradaDecimal } from '../domain/decimal';
+import { converterUnidade } from '../domain/unidades';
 import { RecursoNaoEncontradoError, ValorInvalidoError } from '../domain/erros';
 import {
   Prisma,
@@ -16,9 +18,32 @@ import { parametrosPaginacao } from './paginacao';
 export function mapearIngrediente(
   registro: Ingrediente,
 ): IngredienteCadastrado {
+  const referencia =
+    registro.unidadeEmbalagem === 'g' || registro.unidadeEmbalagem === 'kg'
+      ? 'kg'
+      : registro.unidadeEmbalagem === 'ml' || registro.unidadeEmbalagem === 'l'
+        ? 'l'
+        : 'un';
+  const quantidade = converterUnidade(
+    {
+      quantidade: registro.quantidadeEmbalagem.toFixed(),
+      unidade: registro.unidadeEmbalagem,
+    },
+    referencia,
+  );
   return {
     id: registro.id,
     nome: registro.nome,
+    atualizadoEm: registro.atualizadoEm,
+    custoReferencia: {
+      valor: decimalNaoNegativo(
+        registro.precoEmbalagem.toFixed(),
+        'Preço da embalagem',
+      )
+        .div(quantidade)
+        .toFixed(6),
+      unidade: referencia,
+    },
     precoEmbalagem: registro.precoEmbalagem.toFixed(),
     embalagem: {
       quantidade: registro.quantidadeEmbalagem.toFixed(),
@@ -93,10 +118,26 @@ export class IngredientesPrismaRepository implements RepositorioIngredientes {
     );
   }
 
-  excluir(estabelecimentoId: string, id: string) {
-    return this.prisma.ingrediente.delete({
-      where: { estabelecimentoId_id: { estabelecimentoId, id } },
-    });
+  async excluir(estabelecimentoId: string, id: string) {
+    try {
+      return await this.prisma.ingrediente.delete({
+        where: { estabelecimentoId_id: { estabelecimentoId, id } },
+      });
+    } catch (erro) {
+      if (
+        !(erro instanceof Prisma.PrismaClientKnownRequestError) ||
+        erro.code !== 'P2003'
+      )
+        throw erro;
+      // A chave estrangeira é a garantia de integridade, inclusive se uma receita for criada em paralelo.
+      const quantidade = await this.prisma.itemReceita.count({
+        where: { estabelecimentoId, ingredienteId: id },
+      });
+      if (!quantidade) throw erro;
+      throw new ConflictException(
+        `Este ingrediente está em ${quantidade} ${quantidade === 1 ? 'receita' : 'receitas'}.`,
+      );
+    }
   }
 
   async buscarVarios(

@@ -1,4 +1,5 @@
-import { Plus } from 'lucide-react';
+import { Select } from '../components/ui/Select';
+import { History, Plus } from 'lucide-react';
 import { useState, type FormEvent } from 'react';
 import {
   Busca,
@@ -8,6 +9,8 @@ import {
   Estado,
   Janela,
   Paginacao,
+  Sucesso,
+  Tabela,
 } from '../components/ui';
 import { useSessao } from '../hooks/sessao';
 import { useAcao } from '../hooks/useAcao';
@@ -108,16 +111,12 @@ function Formulario({
                   onChange={(e) => setQuantidade(e.target.value)}
                 />
               </Campo>
-              <Campo titulo="Unidade">
-                <select
-                  value={unidade}
-                  onChange={(e) => setUnidade(e.target.value as Unidade)}
-                >
-                  {unidades.map((u) => (
-                    <option key={u}>{u}</option>
-                  ))}
-                </select>
-              </Campo>
+              <Select<Unidade>
+                label="Unidade"
+                value={unidade}
+                onChange={setUnidade}
+                options={unidades.map((value) => ({ value, label: value }))}
+              />
             </div>
           </>
         )}
@@ -228,11 +227,7 @@ export function IngredientesPage() {
           )
         }
       />
-      {status && (
-        <p className="mensagem-ok" role="status">
-          {status}
-        </p>
-      )}
+      {status && <Sucesso mensagem={status} />}
       <section className="painel">
         <div className="barra-filtros">
           <Busca
@@ -243,6 +238,12 @@ export function IngredientesPage() {
               setPagina(1);
             }}
           />
+          <span className="contagem" aria-live="polite">
+            {consulta.dados &&
+              (consulta.dados.total === 1
+                ? '1 resultado'
+                : `${consulta.dados.total} resultados`)}
+          </span>
         </div>
         <Estado
           carregando={consulta.carregando}
@@ -250,79 +251,113 @@ export function IngredientesPage() {
           tentar={consulta.recarregar}
           vazio={
             consulta.dados?.total === 0
-              ? 'Nenhum ingrediente encontrado.'
+              ? busca.trim()
+                ? 'Nenhum ingrediente corresponde à pesquisa.'
+                : 'Cadastre o primeiro ingrediente para montar suas receitas.'
               : undefined
           }
         >
           {consulta.dados && (
             <>
-              <div className="tabela-scroll">
-                <table>
-                  <thead>
-                    <tr>
-                      <th>Ingrediente</th>
-                      <th>Embalagem</th>
-                      <th>Preço</th>
-                      <th>Ações</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {consulta.dados.itens.map((ingrediente) => (
-                      <tr key={ingrediente.id}>
-                        <td>
-                          <strong>{ingrediente.nome}</strong>
-                        </td>
-                        <td>
-                          {decimalVisivel(ingrediente.embalagem.quantidade)}{' '}
-                          {ingrediente.embalagem.unidade}
-                        </td>
-                        <td className="valor">
-                          {moeda(ingrediente.precoEmbalagem)}
-                        </td>
-                        <td>
-                          <div className="acoes-tabela">
-                            {admin && (
-                              <>
-                                <button
-                                  onClick={() =>
-                                    setEdicao({ modo: 'editar', ingrediente })
-                                  }
-                                >
-                                  Editar
-                                </button>
-                                <button
-                                  onClick={() =>
-                                    setEdicao({ modo: 'preco', ingrediente })
-                                  }
-                                >
-                                  Preço
-                                </button>
-                              </>
-                            )}
-                            <button
-                              onClick={() =>
-                                setEdicao({ modo: 'historico', ingrediente })
-                              }
-                            >
-                              Histórico
-                            </button>
-                            {admin && (
+              <Tabela titulo="Ingredientes" lista>
+                <thead role="rowgroup">
+                  <tr role="row">
+                    <th scope="col" role="columnheader">
+                      Ingrediente
+                    </th>
+                    <th scope="col" role="columnheader">
+                      Unidade de compra
+                    </th>
+                    <th scope="col" role="columnheader" className="numero">
+                      Preço de compra
+                    </th>
+                    <th scope="col" role="columnheader">
+                      Custo por kg/litro/un
+                    </th>
+                    <th scope="col" role="columnheader">
+                      Atualizado em
+                    </th>
+                    <th scope="col" role="columnheader">
+                      Ações
+                    </th>
+                  </tr>
+                </thead>
+                <tbody role="rowgroup">
+                  {consulta.dados.itens.map((ingrediente) => (
+                    <tr role="row" key={ingrediente.id}>
+                      <td role="cell" className="celula-titulo">
+                        <strong>{ingrediente.nome}</strong>
+                      </td>
+                      <td role="cell" data-rotulo="Unidade de compra">
+                        {decimalVisivel(ingrediente.embalagem.quantidade)}{' '}
+                        {ingrediente.embalagem.unidade}
+                      </td>
+                      <td
+                        role="cell"
+                        className="numero valor"
+                        data-rotulo="Preço de compra"
+                      >
+                        {moeda(ingrediente.precoEmbalagem)}
+                      </td>
+                      <td
+                        role="cell"
+                        className="numero"
+                        data-rotulo="Custo por kg/litro/un"
+                      >
+                        {moeda(ingrediente.custoReferencia.valor)}/
+                        {ingrediente.custoReferencia.unidade}
+                      </td>
+                      <td role="cell" data-rotulo="Atualizado em">
+                        {ingrediente.atualizadoEm
+                          ? new Date(
+                              ingrediente.atualizadoEm,
+                            ).toLocaleDateString('pt-BR')
+                          : 'Sem registro'}
+                      </td>
+                      <td role="cell" className="celula-acoes">
+                        <div className="acoes-tabela">
+                          {admin && (
+                            <>
                               <button
-                                className="texto-perigo"
                                 onClick={() =>
-                                  setEdicao({ modo: 'excluir', ingrediente })
+                                  setEdicao({ modo: 'editar', ingrediente })
                                 }
                               >
-                                Excluir
+                                Editar
                               </button>
-                            )}
-                          </div>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
+                              <button
+                                onClick={() =>
+                                  setEdicao({ modo: 'preco', ingrediente })
+                                }
+                              >
+                                Preço
+                              </button>
+                            </>
+                          )}
+                          <button
+                            className="acao-destaque"
+                            onClick={() =>
+                              setEdicao({ modo: 'historico', ingrediente })
+                            }
+                          >
+                            <History size={16} aria-hidden="true" /> Histórico
+                          </button>
+                          {admin && (
+                            <button
+                              className="texto-perigo"
+                              onClick={() =>
+                                setEdicao({ modo: 'excluir', ingrediente })
+                              }
+                            >
+                              Excluir
+                            </button>
+                          )}
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </Tabela>
               <Paginacao
                 pagina={pagina}
                 tamanho={consulta.dados.tamanho}

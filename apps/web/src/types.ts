@@ -1,7 +1,12 @@
 export type DecimalTexto = string;
 export type Unidade = 'g' | 'kg' | 'ml' | 'l' | 'un';
 export type Perfil = 'ADMIN' | 'OPERADOR';
-export type TipoCanal = 'BALCAO' | 'MAQUININHA' | 'IFOOD' | 'WHATSAPP';
+export type TipoCanal =
+  | 'PRESENCIAL'
+  | 'MARKETPLACE'
+  | 'CARDAPIO_DIGITAL'
+  | 'ENTREGA_PROPRIA'
+  | 'PERSONALIZADO';
 
 export interface Usuario {
   id: string;
@@ -9,6 +14,7 @@ export interface Usuario {
   nome: string;
   email: string;
   perfil: Perfil;
+  precisaTrocarSenha: boolean;
 }
 
 export interface Sessao {
@@ -29,6 +35,8 @@ export interface Ingrediente {
   nome: string;
   precoEmbalagem: DecimalTexto;
   embalagem: { quantidade: DecimalTexto; unidade: Unidade };
+  atualizadoEm: string | null;
+  custoReferencia: { valor: DecimalTexto; unidade: 'kg' | 'l' | 'un' };
 }
 
 export interface AlteracaoPreco {
@@ -60,8 +68,15 @@ export interface Canal {
   id: string;
   tipo: TipoCanal;
   nome: string;
-  percentualMaquininha: DecimalTexto;
-  percentualCanal: DecimalTexto;
+  modelo: string | null;
+  comissao: DecimalTexto;
+  taxaPagamento: DecimalTexto;
+  taxaEntrega: DecimalTexto;
+  taxaTotal: DecimalTexto;
+  mensalidade: DecimalTexto | null;
+  ativo: boolean;
+  ordem: number;
+  taxaNaoConfigurada: boolean;
 }
 
 export interface Calculo {
@@ -90,6 +105,7 @@ export interface CanalRelatorio {
   nome: string;
   quantidadeReceitasComPreco: number;
   precoMedio: DecimalTexto | null;
+  taxaNaoConfigurada: boolean;
   precosAbaixoDaMeta: number;
   percentualMargemMedia: DecimalTexto | null;
 }
@@ -104,6 +120,7 @@ export interface ConfiguracaoCusto {
   faturamentoMensal: DecimalTexto;
   percentualImpostos: DecimalTexto;
   percentualMargemAlvo: DecimalTexto;
+  percentualDespesasFixas: DecimalTexto;
 }
 
 export interface Estabelecimento {
@@ -111,9 +128,12 @@ export interface Estabelecimento {
   nome: string;
   slug: string;
   configuracao: ConfiguracaoCusto | null;
+  canalPadraoId: string | null;
+  canalCatalogoId: string | null;
 }
 
 export interface Catalogo {
   estabelecimento: { nome: string; slug: string };
   produtos: { nome: string; descricao: string | null; preco: DecimalTexto }[];
+  canal: string | null;
 }

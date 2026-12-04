@@ -81,12 +81,12 @@ A rota `/health` retorna `{"status":"ok"}`. O OpenAPI está em `/docs-json`. O J
 | Estabelecimento  | `GET /estabelecimentos/atual`, `PATCH /estabelecimentos/atual`, `PUT /estabelecimentos/atual/configuracao`                                                                                       |
 | Ingredientes     | `GET /ingredientes`, `POST /ingredientes`, `GET /ingredientes/{id}`, `PUT /ingredientes/{id}`, `DELETE /ingredientes/{id}`, `PATCH /ingredientes/{id}/preco`, `GET /ingredientes/{id}/historico` |
 | Receitas         | `GET /receitas`, `POST /receitas`, `GET /receitas/{id}`, `PUT /receitas/{id}`, `PATCH /receitas/{id}/publicacao`, `DELETE /receitas/{id}`                                                        |
-| Canais           | `GET /canais`, `PUT /canais/{tipo}`                                                                                                                                                              |
+| Canais           | `GET /canais`, `POST /canais`, `PUT /canais/{id}`, `GET /canais/modelos` e `PATCH /canais/preferencias`                                                                                          |
 | Cálculo          | `GET /calculo/receitas/{receitaId}/canais/{canalId}`, `POST` no mesmo caminho com `/simulacao` e `PUT` com `/preco-praticado`                                                                    |
 | Relatórios       | `GET /relatorios/precos-por-canal`                                                                                                                                                               |
 | Catálogo público | `GET /publico/{slug}/catalogo`                                                                                                                                                                   |
 
-O perfil `ADMIN` gerencia o cadastro e os preços. O perfil `OPERADOR` consulta ingredientes, receitas, cálculo e relatórios e pode trocar a própria senha. O estabelecimento vem da sessão nas rotas protegidas. No catálogo, apenas receitas publicadas com preço de balcão registrado aparecem. O catálogo é somente de consulta.
+O perfil `ADMIN` gerencia o cadastro e os preços. O perfil `OPERADOR` consulta ingredientes, receitas, cálculo e relatórios e pode trocar a própria senha. O estabelecimento vem da sessão nas rotas protegidas. No catálogo, apenas receitas publicadas com preço registrado no canal público aparecem. Balcão ativo é a opção padrão. O catálogo é somente de consulta.
 
 Envie dinheiro, quantidades e percentuais como strings decimais, como `"3.50"` e `"15"`. A API retorna `400` para payloads inválidos, `401` para sessão inválida, `403` para falta de permissão, `404` para recursos ausentes, `409` para conflitos e `422` para regras de domínio.
 
@@ -141,5 +141,7 @@ Consulte o [guia de migração para Python](docs/PORTING_TO_PYTHON.md) para os c
 ## Operação e extensão
 
 - [Instalação Docker, publicação e backup](docs/OPERACAO.md)
+- [Login, primeiro acesso e roteiro de testes](docs/LOGIN.md)
+- [Canais de venda e demonstração](docs/CANAIS.md)
 - [Requisitos do projeto](docs/SPEC.md)
 - [Manual, oficina, termos, relatório e evidências](docs/extensao/README.md)

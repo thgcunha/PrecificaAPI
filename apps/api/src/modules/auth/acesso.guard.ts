@@ -15,8 +15,11 @@ import { UsuariosRepository, type UsuarioSessao } from './usuarios.repository';
 
 const PUBLICO = Symbol('PUBLICO');
 const ADMIN = Symbol('ADMIN');
+const PERMITE_SENHA_PROVISORIA = Symbol('PERMITE_SENHA_PROVISORIA');
 export const Publico = () => SetMetadata(PUBLICO, true);
 export const SomenteAdmin = () => SetMetadata(ADMIN, true);
+export const PermiteSenhaProvisoria = () =>
+  SetMetadata(PERMITE_SENHA_PROVISORIA, true);
 
 export function versaoDaSessao(senhaHash: string): string {
   return createHash('sha256').update(senhaHash).digest('base64url');
@@ -80,6 +83,20 @@ export class AcessoGuard implements CanActivate {
       throw new UnauthorizedException('Sessão inválida.');
     }
     const { usuario } = registro;
+    // A restrição vem do cadastro, mesmo quando a sessão é usada fora do navegador.
+    if (
+      usuario.precisaTrocarSenha &&
+      !this.reflector.get<boolean>(
+        PERMITE_SENHA_PROVISORIA,
+        contexto.getHandler(),
+      )
+    ) {
+      throw new ForbiddenException({
+        statusCode: 403,
+        codigo: 'SenhaProvisoria',
+        message: 'Troque a senha provisória para continuar.',
+      });
+    }
     if (
       this.reflector.getAllAndOverride<boolean>(ADMIN, alvos) &&
       usuario.perfil !== 'ADMIN'

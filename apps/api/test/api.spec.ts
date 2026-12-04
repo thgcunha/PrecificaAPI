@@ -9,6 +9,22 @@ import { BancoPrisma } from '../src/core/prisma/persistencia.module';
 const bancoDeTeste = process.env.DATABASE_TEST_URL;
 const suite = bancoDeTeste ? describe : describe.skip;
 
+async function criarAppDeTeste(urlBanco: string) {
+  const modulo = await Test.createTestingModule({ imports: [AppModule] })
+    .overrideProvider(CONFIG_API)
+    .useValue({
+      urlBanco,
+      jwtSecret: randomBytes(32).toString('hex'),
+      origemWeb: 'http://localhost:5173',
+      swagger: true,
+    } satisfies ConfiguracaoApi)
+    .compile();
+  const app = modulo.createNestApplication();
+  configurarSwagger(app);
+  await app.listen(0, '127.0.0.1');
+  return app;
+}
+
 suite('API HTTP com PostgreSQL migrado e seed de demonstração', () => {
   let app: INestApplication | undefined;
   let baseUrl: string;
@@ -17,6 +33,7 @@ suite('API HTTP com PostgreSQL migrado e seed de demonstração', () => {
   let outroEstabelecimento: string;
 
   const suffix = randomBytes(5).toString('hex');
+  const contasDeTeste: string[] = [];
 
   function requisicao(
     rota: string,
@@ -39,14 +56,17 @@ suite('API HTTP com PostgreSQL migrado e seed de demonstração', () => {
     return (await response.json()) as T;
   }
 
-  async function login(email: string, senha: string): Promise<string> {
+  async function autenticar(email: string, senha: string) {
     const response = await requisicao('/auth/login', {
       method: 'POST',
       body: { email, senha },
     });
-    const corpo = await json<{ accessToken: string }>(response);
+    const corpo = await json<{
+      accessToken: string;
+      usuario: { precisaTrocarSenha: boolean };
+    }>(response);
     expect(corpo.accessToken).toEqual(expect.any(String));
-    return corpo.accessToken;
+    return corpo;
   }
 
   beforeAll(async () => {
@@ -57,31 +77,51 @@ suite('API HTTP com PostgreSQL migrado e seed de demonstração', () => {
         'Configure as variáveis do seed e DATABASE_TEST_URL para os testes HTTP.',
       );
     }
-    const modulo = await Test.createTestingModule({ imports: [AppModule] })
-      .overrideProvider(CONFIG_API)
-      .useValue({
-        urlBanco: bancoDeTeste,
-        jwtSecret: randomBytes(32).toString('hex'),
-        origemWeb: 'http://localhost:5173',
-        swagger: true,
-      } satisfies ConfiguracaoApi)
-      .compile();
-
-    app = modulo.createNestApplication();
-    configurarSwagger(app);
-    await app.listen(0, '127.0.0.1');
+    app = await criarAppDeTeste(bancoDeTeste);
     baseUrl = await app.getUrl();
+    const banco = app.get(BancoPrisma).client;
 
-    admin = await login('ADMIN@SALGADOS-DEMO.TEST', senhaAdmin);
-    operador = await login('operador@salgados-demo.test', senhaOperador);
-    outroEstabelecimento = await login(
+    // Os cenários de negócio usam contas liberadas sem modificar as contas semeadas.
+    async function entrarComContaLiberada(emailDemo: string, senha: string) {
+      const { estabelecimentoId, perfil, senhaHash } =
+        await banco.usuario.findUniqueOrThrow({ where: { email: emailDemo } });
+      const [nomeConta, dominio] = emailDemo.split('@');
+      const email = `${nomeConta}-${suffix}@${dominio}`;
+      const conta = await banco.usuario.create({
+        data: {
+          estabelecimentoId,
+          perfil,
+          senhaHash,
+          email,
+          nome: 'Conta HTTP',
+        },
+      });
+      contasDeTeste.push(conta.id);
+      return (await autenticar(email.toUpperCase(), senha)).accessToken;
+    }
+
+    admin = await entrarComContaLiberada(
+      'admin@salgados-demo.test',
+      senhaAdmin,
+    );
+    operador = await entrarComContaLiberada(
+      'operador@salgados-demo.test',
+      senhaOperador,
+    );
+    outroEstabelecimento = await entrarComContaLiberada(
       'admin@confeitaria-demo.test',
       senhaAdmin,
     );
   }, 20_000);
 
   afterAll(async () => {
-    await app?.close();
+    try {
+      await app
+        ?.get(BancoPrisma)
+        .client.usuario.deleteMany({ where: { id: { in: contasDeTeste } } });
+    } finally {
+      await app?.close();
+    }
   });
 
   it('publica o Swagger e documenta campos monetários como strings', async () => {
@@ -256,11 +296,11 @@ suite('API HTTP com PostgreSQL migrado e seed de demonstração', () => {
         descricao,
         itens: [{ quantidadeUsada: { quantidade: '1000', unidade: 'g' } }],
       });
-      const canais = await json<Array<{ id: string; tipo: string }>>(
+      const canais = await json<Array<{ id: string; modelo: string }>>(
         await requisicao('/canais', { token: operador }),
       );
-      const balcao = canais.find(({ tipo }) => tipo === 'BALCAO');
-      const maquininha = canais.find(({ tipo }) => tipo === 'MAQUININHA');
+      const balcao = canais.find(({ modelo }) => modelo === 'BALCAO');
+      const maquininha = canais.find(({ modelo }) => modelo === 'MAQUININHA');
       if (!balcao || !maquininha)
         throw new Error('O seed deve preencher os dois canais.');
 
@@ -366,12 +406,15 @@ suite('API HTTP com PostgreSQL migrado e seed de demonstração', () => {
     }
   }, 20_000);
 
-  it('permite trocar a senha própria e invalida a sessão anterior', async () => {
-    const email = `operador-${suffix}@salgados-demo.test`;
+  it('restringe a senha provisória, libera após a troca e invalida a sessão anterior', async () => {
+    const email = `primeiro-acesso-${suffix}@salgados-demo.test`;
     const senha = randomBytes(18).toString('hex');
     const senhaNova = randomBytes(18).toString('hex');
     try {
-      const cadastro = await json<{ perfil: string }>(
+      const cadastro = await json<{
+        perfil: string;
+        precisaTrocarSenha: boolean;
+      }>(
         await requisicao('/usuarios', {
           method: 'POST',
           token: admin,
@@ -380,8 +423,49 @@ suite('API HTTP com PostgreSQL migrado e seed de demonstração', () => {
         201,
       );
       expect(cadastro.perfil).toBe('OPERADOR');
-      expect(JSON.stringify(cadastro)).not.toContain('senha');
-      const tokenAnterior = await login(email, senha);
+      expect(cadastro.precisaTrocarSenha).toBe(true);
+      expect(cadastro).not.toHaveProperty('senhaHash');
+      expect(cadastro).not.toHaveProperty('senha');
+      const primeiroAcesso = await autenticar(email, senha);
+      const tokenAnterior = primeiroAcesso.accessToken;
+      expect(primeiroAcesso.usuario.precisaTrocarSenha).toBe(true);
+      expect(
+        await json(
+          await requisicao('/ingredientes', { token: tokenAnterior }),
+          403,
+        ),
+      ).toMatchObject({ codigo: 'SenhaProvisoria' });
+      expect(
+        (await requisicao('/usuarios/me', { token: tokenAnterior })).status,
+      ).toBe(403);
+      expect(
+        (
+          await requisicao('/publico/salgados-demo/catalogo', {
+            token: tokenAnterior,
+          })
+        ).status,
+      ).toBe(200);
+
+      for (const novaInvalida of ['curta', 'á'.repeat(37)]) {
+        expect(
+          (
+            await requisicao('/usuarios/me/senha', {
+              method: 'PATCH',
+              token: tokenAnterior,
+              body: { senhaAtual: senha, senhaNova: novaInvalida },
+            })
+          ).status,
+        ).toBe(400);
+      }
+      expect(
+        (
+          await requisicao('/usuarios/me/senha', {
+            method: 'PATCH',
+            token: tokenAnterior,
+            body: { senhaAtual: 'Senha-incorreta', senhaNova },
+          })
+        ).status,
+      ).toBe(401);
       expect(
         (
           await requisicao('/usuarios/me/senha', {
@@ -402,14 +486,195 @@ suite('API HTTP com PostgreSQL migrado e seed de demonstração', () => {
           })
         ).status,
       ).toBe(401);
-      const tokenNovo = await login(email, senhaNova);
+      const sessaoNova = await autenticar(email, senhaNova);
+      const tokenNovo = sessaoNova.accessToken;
+      expect(sessaoNova.usuario.precisaTrocarSenha).toBe(false);
       expect(
         (await requisicao('/usuarios/me', { token: tokenNovo })).status,
+      ).toBe(200);
+      expect(
+        (await requisicao('/ingredientes', { token: tokenNovo })).status,
       ).toBe(200);
     } finally {
       await app
         ?.get(BancoPrisma)
         .client.usuario.deleteMany({ where: { email } });
+    }
+  }, 15_000);
+
+  it('ativa canal pronto, aplica preferências e retira o inativo dos relatórios', async () => {
+    if (!app) throw new Error('Instância HTTP indisponível.');
+    const banco = app.get(BancoPrisma).client;
+    const rotaPrefs = '/canais/preferencias';
+    const atuais = await json<{
+      canalPadraoId: string | null;
+      canalCatalogoId: string | null;
+    }>(await requisicao('/estabelecimentos/atual', { token: admin }));
+    const originais = {
+      canalPadraoId: atuais.canalPadraoId,
+      canalCatalogoId: atuais.canalCatalogoId,
+    };
+    const modelos = await json<
+      Array<{ modelo: string; taxaPagamento?: string; taxaEntrega?: string }>
+    >(await requisicao('/canais/modelos', { token: operador }));
+    expect(modelos.find(({ modelo }) => modelo === '99FOOD')).toMatchObject({
+      taxaPagamento: '3.2',
+      taxaEntrega: '4.5',
+    });
+    const registrar = { method: 'POST', body: { modelo: '99FOOD' } };
+    expect(
+      (await requisicao('/canais/modelos', { token: operador, ...registrar }))
+        .status,
+    ).toBe(403);
+    expect(
+      (
+        await requisicao('/estabelecimentos/atual/indicadores', {
+          token: operador,
+        })
+      ).status,
+    ).toBe(403);
+    const inicial = await json<{ precosSalvosNoMes: number }>(
+      await requisicao('/estabelecimentos/atual/indicadores', { token: admin }),
+    );
+    const canal = await json<{ id: string }>(
+      await requisicao('/canais/modelos', { token: admin, ...registrar }),
+      201,
+    );
+    expect(canal).toMatchObject({
+      modelo: '99FOOD',
+      ativo: true,
+      taxaTotal: '7.7',
+    });
+    const { itens } = await json<{ itens: Array<{ id: string }> }>(
+      await requisicao('/receitas?busca=Coxinha', { token: operador }),
+    );
+    const receitaId = itens[0]?.id;
+    if (!receitaId) throw new Error('Receita demonstrativa não encontrada.');
+    const calcular = `/calculo/receitas/${receitaId}/canais/${canal.id}`;
+    const publicar = '/publico/salgados-demo/catalogo';
+    try {
+      const prefs = { canalPadraoId: canal.id, canalCatalogoId: canal.id };
+      expect(
+        (
+          await requisicao(rotaPrefs, {
+            token: outroEstabelecimento,
+            method: 'PATCH',
+            body: prefs,
+          })
+        ).status,
+      ).toBe(404);
+      expect(
+        await json(
+          await requisicao(rotaPrefs, {
+            token: admin,
+            method: 'PATCH',
+            body: prefs,
+          }),
+        ),
+      ).toMatchObject(prefs);
+      expect(await json(await requisicao(publicar))).toMatchObject({
+        canal: '99Food',
+        produtos: [],
+      });
+      expect(
+        (
+          await requisicao(`${calcular}/preco-praticado`, {
+            token: admin,
+            method: 'PUT',
+            body: { valor: '4.17' },
+          })
+        ).status,
+      ).toBe(200);
+      expect(await json(await requisicao(publicar))).toMatchObject({
+        canal: '99Food',
+        produtos: [{ preco: '4.17' }],
+      });
+      expect(
+        await json(
+          await requisicao('/estabelecimentos/atual/indicadores', {
+            token: admin,
+          }),
+        ),
+      ).toMatchObject({
+        precosSalvosNoMes: inicial.precosSalvosNoMes + 1,
+        ultimoAcessoEm: expect.any(String),
+      });
+      expect(
+        (
+          await requisicao(`/canais/${canal.id}`, {
+            token: admin,
+            method: 'DELETE',
+          })
+        ).status,
+      ).toBe(409);
+      expect(
+        (
+          await requisicao(`/canais/${canal.id}/ativo`, {
+            token: admin,
+            method: 'PATCH',
+            body: { ativo: false },
+          })
+        ).status,
+      ).toBe(200);
+      expect((await requisicao(calcular, { token: operador })).status).toBe(
+        404,
+      );
+      const relatorio = await json<{
+        canais: Array<{ nome: string; precosAbaixoDaMeta: number }>;
+      }>(await requisicao('/relatorios/precos-por-canal', { token: operador }));
+      expect(relatorio.canais.some(({ nome }) => nome === '99Food')).toBe(
+        false,
+      );
+      expect(
+        relatorio.canais.find(({ nome }) => nome === 'iFood')
+          ?.precosAbaixoDaMeta,
+      ).toBeGreaterThan(0);
+      expect(await json(await requisicao(publicar))).toMatchObject({
+        canal: 'Balcão',
+        produtos: [{ preco: '3.50' }],
+      });
+    } finally {
+      await banco.precoPraticado.deleteMany({
+        where: { receitaId, canalVendaId: canal.id },
+      });
+      await requisicao(`/canais/${canal.id}/ativo`, {
+        token: admin,
+        method: 'PATCH',
+        body: { ativo: false },
+      });
+      await requisicao(rotaPrefs, {
+        token: admin,
+        method: 'PATCH',
+        body: originais,
+      });
+    }
+  }, 20_000);
+
+  it('responde 429 na nona tentativa na mesma janela de login', async () => {
+    if (!bancoDeTeste) throw new Error('Banco de teste indisponível.');
+    const appDoLimite = await criarAppDeTeste(bancoDeTeste);
+    try {
+      const origem = await appDoLimite.getUrl();
+      for (let tentativa = 1; tentativa <= 9; tentativa++) {
+        const resposta = await fetch(`${origem}/auth/login`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            email: `limite-${tentativa}@example.test`,
+            senha: 'Senha-incorreta',
+          }),
+        });
+        expect(resposta.status).toBe(tentativa <= 8 ? 401 : 429);
+        if (tentativa === 9)
+          expect(Number(resposta.headers.get('Retry-After'))).toBeGreaterThan(
+            0,
+          );
+      }
+      expect(
+        (await fetch(`${origem}/publico/salgados-demo/catalogo`)).status,
+      ).toBe(200);
+    } finally {
+      await appDoLimite.close();
     }
   }, 15_000);
 });

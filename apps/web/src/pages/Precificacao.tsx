@@ -1,8 +1,28 @@
-import { Calculator, CircleDollarSign, Package, Target } from 'lucide-react';
+import { ajudaTaxas, avisoTaxaZero } from '../lib/canais';
+import { Select } from '../components/ui/Select';
+import {
+  Calculator,
+  ChartNoAxesCombined,
+  CircleDollarSign,
+  FlaskConical,
+  Package,
+  Scale,
+  Target,
+} from 'lucide-react';
 import { useState, type FormEvent } from 'react';
-import { Link, useSearchParams } from 'react-router-dom';
+import { Link, useOutletContext, useSearchParams } from 'react-router-dom';
 import { CompararCanais, SimularCenario } from '../components/Cenarios';
-import { Cabecalho, Campo, Erro, Estado } from '../components/ui';
+import { SituacaoMargem } from '../components/Rentabilidade';
+import {
+  Cabecalho,
+  CabecalhoSecao,
+  Campo,
+  Erro,
+  Estado,
+  Metrica,
+  Sucesso,
+} from '../components/ui';
+import type { ContextoGestao } from '../components/Layout';
 import { useSessao } from '../hooks/sessao';
 import { useAcao } from '../hooks/useAcao';
 import { useConsulta } from '../hooks/useConsulta';
@@ -39,9 +59,12 @@ function PrecoEditavel({
     )
       onSave();
   }
-
   return (
-    <form className="form-inline" onSubmit={(e) => void salvar(e)}>
+    <form
+      className="form-inline preco-form"
+      aria-busy={acao.ocupado}
+      onSubmit={(e) => void salvar(e)}
+    >
       <Campo titulo="Preço praticado (R$)">
         <input
           required
@@ -49,12 +72,14 @@ function PrecoEditavel({
           value={valor}
           onChange={(e) => setValor(e.target.value)}
           placeholder="0,00"
+          aria-describedby={acao.erro ? 'erro-preco' : undefined}
+          aria-invalid={Boolean(acao.erro) || undefined}
         />
       </Campo>
       <button className="botao" disabled={acao.ocupado}>
         {acao.ocupado ? 'Salvando…' : 'Salvar preço'}
       </button>
-      <Erro mensagem={acao.erro} />
+      <Erro id="erro-preco" mensagem={acao.erro} />
     </form>
   );
 }
@@ -62,95 +87,131 @@ function PrecoEditavel({
 export function PrecificacaoPage() {
   const { sessao } = useSessao();
   const admin = sessao?.usuario.perfil === 'ADMIN';
+  const estabelecimento = useOutletContext<ContextoGestao>();
   const [params, setParams] = useSearchParams();
   const [canalEscolhido, setCanalEscolhido] = useState('');
   const [status, setStatus] = useState('');
   const [cenario, setCenario] = useState<'simular' | 'comparar' | null>(null);
   const receitas = useConsulta<Receita[]>('/receitas', { todos: true });
   const canais = useConsulta<Canal[]>('/canais');
-  const receitaId =
-    receitas.dados?.find((dado) => dado.id === params.get('receita'))?.id ??
-    receitas.dados?.[0]?.id ??
-    '';
-  const canalId =
-    canais.dados?.find((dado) => dado.id === canalEscolhido)?.id ??
-    canais.dados?.[0]?.id ??
-    '';
+  const receita =
+    receitas.dados?.find(({ id }) => id === params.get('receita')) ??
+    receitas.dados?.[0];
+  const canal =
+    canais.dados?.find(({ id }) => id === canalEscolhido) ??
+    canais.dados?.find(
+      ({ id }) => id === estabelecimento.dados?.canalPadraoId,
+    ) ??
+    canais.dados?.[0];
   const rota =
-    receitaId && canalId
-      ? `/calculo/receitas/${receitaId}/canais/${canalId}`
+    receita && canal
+      ? `/calculo/receitas/${receita.id}/canais/${canal.id}`
       : null;
   const consulta = useConsulta<Calculo>(rota);
   const dado = consulta.dados;
-  const receitaEscolhida = receitas.dados?.find(({ id }) => id === receitaId);
+  const impostos = estabelecimento.dados?.configuracao?.percentualImpostos;
 
   return (
     <>
       <Cabecalho
         titulo="Precificação"
-        descricao="Calcule o preço de venda e acompanhe a margem por canal."
+        descricao="Calcule preços de venda e acompanhe a rentabilidade de cada canal."
       />
-      <section className="painel painel-interno">
+      <section
+        className="painel painel-interno painel-contexto"
+        aria-label="Receita e canal de precificação"
+      >
         <Estado
-          carregando={receitas.carregando || canais.carregando}
+          carregando={
+            receitas.carregando ||
+            canais.carregando ||
+            estabelecimento.carregando
+          }
           erro={receitas.erro ?? canais.erro}
           tentar={() => {
             receitas.recarregar();
             canais.recarregar();
           }}
         >
-          <div className="linha-campos">
-            <Campo titulo="Receita">
-              <select
-                value={receitaId}
-                onChange={(e) => {
-                  setParams({ receita: e.target.value });
-                  setStatus('');
-                  setCenario(null);
-                }}
+          {!receita || !canal ? (
+            <div className="estado">
+              <p>
+                {receita
+                  ? 'Configure um canal de venda para calcular o preço.'
+                  : 'Cadastre uma receita para começar a calcular seus preços.'}
+              </p>
+              <Link
+                className="botao botao-sec"
+                to={receita ? '/configuracoes' : '/receitas'}
               >
-                <option value="" disabled>
-                  Selecione uma receita
-                </option>
-                {receitas.dados?.map((receita) => (
-                  <option key={receita.id} value={receita.id}>
-                    {receita.nome}
-                  </option>
-                ))}
-              </select>
-            </Campo>
-            <Campo titulo="Canal de venda">
-              <select
-                value={canalId}
-                onChange={(e) => {
-                  setCanalEscolhido(e.target.value);
-                  setStatus('');
-                  setCenario(null);
-                }}
-              >
-                <option value="" disabled>
-                  Selecione um canal
-                </option>
-                {canais.dados?.map((canal) => (
-                  <option key={canal.id} value={canal.id}>
-                    {canal.nome}
-                  </option>
-                ))}
-              </select>
-            </Campo>
-          </div>
-          {(!receitas.dados?.length || !canais.dados?.length) && (
-            <p className="estado">
-              Cadastre uma <Link to="/receitas">receita</Link> e um canal em{' '}
-              <Link to="/configuracoes">Configurações</Link>.
-            </p>
+                {receita ? 'Abrir configurações' : 'Abrir receitas'}
+              </Link>
+            </div>
+          ) : (
+            <div className="contexto-preco">
+              <div className="linha-campos">
+                <Select
+                  label="Receita"
+                  searchable
+                  value={receita.id}
+                  options={
+                    receitas.dados?.map(({ id, nome }) => ({
+                      value: id,
+                      label: nome,
+                    })) ?? []
+                  }
+                  onChange={(value) => {
+                    setParams({ receita: value });
+                    setStatus('');
+                    setCenario(null);
+                  }}
+                />
+                <Select
+                  label="Canal de venda"
+                  value={canal.id}
+                  options={
+                    canais.dados?.map(({ id, nome }) => ({
+                      value: id,
+                      label: nome,
+                    })) ?? []
+                  }
+                  onChange={(value) => {
+                    setCanalEscolhido(value);
+                    setStatus('');
+                    setCenario(null);
+                  }}
+                />
+              </div>
+              <div className="acoes-cenarios">
+                <button
+                  className="botao botao-sec"
+                  type="button"
+                  disabled={!dado}
+                  onClick={() => setCenario('simular')}
+                >
+                  <FlaskConical size={17} aria-hidden="true" />
+                  Simular cenário
+                </button>
+                <button
+                  className="botao botao-sec"
+                  type="button"
+                  onClick={() => setCenario('comparar')}
+                >
+                  <ChartNoAxesCombined size={17} aria-hidden="true" />
+                  Comparar canais
+                </button>
+              </div>
+            </div>
           )}
         </Estado>
       </section>
-      {status && (
-        <p className="mensagem-ok" role="status">
-          {status}
-        </p>
+      {status && <Sucesso mensagem={status} />}
+      {cenario === 'comparar' && receita && canais.dados && (
+        <CompararCanais
+          receita={receita}
+          canais={canais.dados}
+          fechar={() => setCenario(null)}
+        />
       )}
       {rota && (
         <Estado
@@ -158,116 +219,176 @@ export function PrecificacaoPage() {
           erro={consulta.erro}
           tentar={consulta.recarregar}
         >
-          {dado && (
+          {dado && receita && (
             <>
+              {dado.canal.taxaNaoConfigurada && (
+                <p className="aviso" role="status">
+                  {avisoTaxaZero}
+                </p>
+              )}
+              {[
+                receita.custoEmbalagem,
+                receita.custoGasEnergia,
+                receita.custoMaoDeObra,
+              ].some((valor) => !/[1-9]/u.test(valor)) && (
+                <p className="aviso" role="status">
+                  Custos de embalagem, gás ou mão de obra não informados: o
+                  preço sugerido pode estar subestimado.
+                </p>
+              )}
               <section className="metricas" aria-label="Resumo de precificação">
-                <div className="metrica">
-                  <Package size={22} />
-                  <span>Custo direto por unidade</span>
-                  <strong>{moeda(dado.custoDiretoUnitario)}</strong>
-                </div>
-                <div className="metrica metrica-destaque">
-                  <Calculator size={22} />
-                  <span>Preço sugerido</span>
-                  <strong>{moeda(dado.precoSugerido)}</strong>
-                </div>
-                <div className="metrica">
-                  <Target size={22} />
-                  <span>Margem real</span>
-                  <strong>{percentual(dado.percentualMargemReal)}</strong>
-                </div>
+                <Metrica
+                  titulo="Custo por unidade"
+                  valor={moeda(dado.custoDiretoUnitario)}
+                  icone={<Package size={18} />}
+                  detalhe="Produção e insumos por unidade"
+                />
+                <Metrica
+                  titulo="Preço sugerido"
+                  valor={moeda(dado.precoSugerido)}
+                  icone={<Calculator size={18} />}
+                  detalhe={`Para atingir a meta de ${percentual(dado.percentualMargemAlvo)}`}
+                  destaque
+                />
+                <Metrica
+                  titulo="Preço praticado"
+                  valor={
+                    dado.precoPraticado === null
+                      ? 'Sem preço'
+                      : moeda(dado.precoPraticado)
+                  }
+                  icone={<CircleDollarSign size={18} />}
+                  detalhe="Valor que você cobra neste canal"
+                />
+                <Metrica
+                  titulo="Margem real"
+                  valor={
+                    dado.percentualMargemReal === null
+                      ? 'Sem preço'
+                      : percentual(dado.percentualMargemReal)
+                  }
+                  icone={<Target size={18} />}
+                  detalhe={
+                    <SituacaoMargem
+                      margem={dado.percentualMargemReal}
+                      meta={dado.percentualMargemAlvo}
+                    />
+                  }
+                />
               </section>
-              <section
-                className="acoes-cenarios"
-                aria-label="Cenários de preço"
-              >
-                {receitaEscolhida && (
-                  <button
-                    className="botao botao-sec"
-                    type="button"
-                    onClick={() => setCenario('simular')}
-                  >
-                    Simular cenário
-                  </button>
-                )}
-                {receitaEscolhida && canais.dados?.length ? (
-                  <button
-                    className="botao botao-sec"
-                    type="button"
-                    onClick={() => setCenario('comparar')}
-                  >
-                    Comparar canais
-                  </button>
-                ) : null}
-              </section>
-              {cenario === 'simular' && receitaEscolhida && (
+              <div className="grade-paineis grade-preco">
+                <section className="painel painel-interno">
+                  <CabecalhoSecao
+                    titulo="Composição de custos"
+                    descricao="Valores do lote e percentuais aplicados sobre a venda."
+                  />
+                  <dl className="detalhes">
+                    <div>
+                      <dt>Ingredientes do lote</dt>
+                      <dd>{moeda(dado.custoIngredientes)}</dd>
+                    </div>
+                    <div>
+                      <dt>Embalagem do lote</dt>
+                      <dd>{moeda(receita.custoEmbalagem)}</dd>
+                    </div>
+                    <div>
+                      <dt>Gás e energia do lote</dt>
+                      <dd>{moeda(receita.custoGasEnergia)}</dd>
+                    </div>
+                    <div>
+                      <dt>Mão de obra do lote</dt>
+                      <dd>{moeda(receita.custoMaoDeObra)}</dd>
+                    </div>
+                    <div>
+                      <dt>Rendimento após perdas</dt>
+                      <dd>{decimalVisivel(dado.rendimentoReal)} un.</dd>
+                    </div>
+                    <div>
+                      <dt>Despesas fixas sobre a venda</dt>
+                      <dd>{percentual(dado.percentualDespesasFixas)}</dd>
+                    </div>
+                    {impostos !== undefined && (
+                      <div>
+                        <dt>Impostos</dt>
+                        <dd>{percentual(impostos)}</dd>
+                      </div>
+                    )}
+                    <div>
+                      <dt>Comissão</dt>
+                      <dd>{percentual(dado.canal.comissao)}</dd>
+                    </div>
+                    <div>
+                      <dt>Taxa de pagamento</dt>
+                      <dd>{percentual(dado.canal.taxaPagamento)}</dd>
+                    </div>
+                    <div>
+                      <dt>Taxa de entrega</dt>
+                      <dd>{percentual(dado.canal.taxaEntrega)}</dd>
+                    </div>
+                    <div>
+                      <dt>Taxa total do canal</dt>
+                      <dd>{percentual(dado.canal.taxaTotal)}</dd>
+                    </div>
+                  </dl>
+                  <p className="texto-suave">{ajudaTaxas}</p>
+                </section>
+                <section className="painel painel-interno">
+                  <CabecalhoSecao
+                    titulo="Resultado da precificação"
+                    descricao="Rentabilidade com base no preço praticado neste canal."
+                  />
+                  <dl className="detalhes">
+                    <div>
+                      <dt>Lucro por unidade</dt>
+                      <dd>
+                        {dado.lucroUnitario === null
+                          ? 'Sem preço'
+                          : moeda(dado.lucroUnitario)}
+                      </dd>
+                    </div>
+                    <div>
+                      <dt>Margem desejada</dt>
+                      <dd>{percentual(dado.percentualMargemAlvo)}</dd>
+                    </div>
+                  </dl>
+                  <div className="equilibrio">
+                    <Scale size={20} aria-hidden="true" />
+                    <div>
+                      <h3>Ponto de equilíbrio mensal</h3>
+                      <strong>
+                        {dado.pontoEquilibrio
+                          ? `${decimalVisivel(dado.pontoEquilibrio.unidadesPorMes)} un.`
+                          : 'Não calculado'}
+                      </strong>
+                      <p>
+                        {dado.pontoEquilibrio
+                          ? `Se você vendesse só este produto neste canal, precisaria vender ${decimalVisivel(dado.pontoEquilibrio.unidadesPorMes)} unidades por mês para cobrir as despesas fixas${dado.canal.mensalidade ? ' e a mensalidade do canal' : ''}.`
+                          : (dado.motivoSemEquilibrio ??
+                            'Cadastre um preço praticado para calcular a estimativa.')}
+                      </p>
+                    </div>
+                  </div>
+                  {admin && (
+                    <PrecoEditavel
+                      key={`${rota}:${dado.precoPraticado}`}
+                      rota={rota}
+                      preco={dado.precoPraticado}
+                      onSave={() => {
+                        setStatus('Preço praticado salvo.');
+                        consulta.recarregar();
+                      }}
+                    />
+                  )}
+                </section>
+              </div>
+              {cenario === 'simular' && (
                 <SimularCenario
-                  receita={receitaEscolhida}
+                  receita={receita}
                   calculo={dado}
                   rota={rota}
                   fechar={() => setCenario(null)}
                 />
               )}
-              {cenario === 'comparar' && receitaEscolhida && canais.dados && (
-                <CompararCanais
-                  receita={receitaEscolhida}
-                  canais={canais.dados}
-                  fechar={() => setCenario(null)}
-                />
-              )}
-              <section className="painel painel-interno">
-                <h2>
-                  <CircleDollarSign size={21} /> Preço de venda
-                </h2>
-                <dl className="detalhes">
-                  <div>
-                    <dt>Preço praticado</dt>
-                    <dd>{moeda(dado.precoPraticado)}</dd>
-                  </div>
-                  <div>
-                    <dt>Lucro por unidade</dt>
-                    <dd>{moeda(dado.lucroUnitario)}</dd>
-                  </div>
-                  <div>
-                    <dt>Margem desejada</dt>
-                    <dd>{percentual(dado.percentualMargemAlvo)}</dd>
-                  </div>
-                  <div>
-                    <dt>Despesas fixas sobre a venda</dt>
-                    <dd>{percentual(dado.percentualDespesasFixas)}</dd>
-                  </div>
-                  <div>
-                    <dt>Custo dos ingredientes</dt>
-                    <dd>{moeda(dado.custoIngredientes)}</dd>
-                  </div>
-                  <div>
-                    <dt>Rendimento após perdas</dt>
-                    <dd>{decimalVisivel(dado.rendimentoReal)} un.</dd>
-                  </div>
-                  <div>
-                    <dt>Ponto de equilíbrio mensal</dt>
-                    <dd>
-                      {dado.pontoEquilibrio
-                        ? `${decimalVisivel(dado.pontoEquilibrio.unidadesPorMes)} un.`
-                        : '—'}
-                    </dd>
-                  </div>
-                </dl>
-                {dado.motivoSemEquilibrio && (
-                  <p className="aviso">{dado.motivoSemEquilibrio}</p>
-                )}
-                {admin && (
-                  <PrecoEditavel
-                    key={`${rota}:${dado.precoPraticado}`}
-                    rota={rota}
-                    preco={dado.precoPraticado}
-                    onSave={() => {
-                      setStatus('Preço praticado salvo.');
-                      consulta.recarregar();
-                    }}
-                  />
-                )}
-              </section>
             </>
           )}
         </Estado>

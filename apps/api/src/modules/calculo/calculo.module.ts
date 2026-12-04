@@ -20,6 +20,8 @@ import {
   ZodPipe,
 } from '../../core/http/validacao';
 import { BancoPrisma } from '../../core/prisma/persistencia.module';
+import { canalParaDominio } from '../../domain/canais';
+import { decimal } from '../../domain/decimal';
 import { formatarDinheiro } from '../../domain/dinheiro';
 import {
   MargemContribuicaoInvalidaError,
@@ -31,12 +33,7 @@ import { CustoReceitaService } from '../../domain/receita';
 import { ReceitasPrismaRepository } from '../../persistencia/receitas.prisma';
 import { Sessao, SomenteAdmin } from '../auth/acesso.guard';
 import type { UsuarioSessao } from '../auth/usuarios.repository';
-import {
-  canalParaDominio,
-  CanaisModule,
-  CanaisService,
-  validarTaxasDoCanal,
-} from '../canais/canais.module';
+import { CanaisModule, CanaisService } from '../canais/canais.module';
 import {
   EstabelecimentosModule,
   EstabelecimentosService,
@@ -46,8 +43,9 @@ const precoSchema = z.strictObject({ valor: precoPraticadoSchema });
 const simulacaoSchema = z
   .strictObject({
     percentualMargemAlvo: percentualSchema.optional(),
-    percentualMaquininha: percentualSchema.optional(),
-    percentualCanal: percentualSchema.optional(),
+    taxaPagamento: percentualSchema.optional(),
+    comissao: percentualSchema.optional(),
+    taxaEntrega: percentualSchema.optional(),
     ingrediente: z
       .strictObject({ id: idSchema, precoEmbalagem: valorSchema })
       .optional(),
@@ -83,14 +81,30 @@ class PrecosRepository {
     canalVendaId: string,
     valor: string,
   ) {
-    const dado = await this.banco.client.precoPraticado.upsert({
-      where: {
-        receitaId_canalVendaId: { receitaId, canalVendaId },
-        estabelecimentoId,
-      },
-      create: { estabelecimentoId, receitaId, canalVendaId, valor },
-      update: { valor },
-      select: { valor: true, atualizadoEm: true },
+    const dado = await this.banco.client.$transaction(async (tx) => {
+      // Usa o mesmo bloqueio da alteração de canais para não gravar após desativação.
+      await tx.$queryRaw`SELECT "id" FROM "Estabelecimento" WHERE "id" = ${estabelecimentoId}::uuid FOR UPDATE`;
+      const canal = await tx.canalVenda.findUnique({
+        where: {
+          estabelecimentoId_id: { estabelecimentoId, id: canalVendaId },
+        },
+        select: { ativo: true },
+      });
+      if (!canal?.ativo)
+        throw new RecursoNaoEncontradoError(
+          'Canal de venda ativo não encontrado.',
+        );
+      const preco = await tx.precoPraticado.upsert({
+        where: {
+          receitaId_canalVendaId: { receitaId, canalVendaId },
+          estabelecimentoId,
+        },
+        create: { estabelecimentoId, receitaId, canalVendaId, valor },
+        update: { valor },
+        select: { valor: true, atualizadoEm: true },
+      });
+      await tx.registroPrecoSalvo.create({ data: { estabelecimentoId } });
+      return preco;
     });
     return { valor: dado.valor.toFixed(2), atualizadoEm: dado.atualizadoEm };
   }
@@ -155,11 +169,14 @@ class CalculoService {
       : receita.itens;
     const canalAjustado = {
       ...canal,
-      percentualMaquininha:
-        simulacao?.percentualMaquininha ?? canal.percentualMaquininha,
-      percentualCanal: simulacao?.percentualCanal ?? canal.percentualCanal,
+      taxaPagamento: simulacao?.taxaPagamento ?? canal.taxaPagamento,
+      comissao: simulacao?.comissao ?? canal.comissao,
+      taxaEntrega: simulacao?.taxaEntrega ?? canal.taxaEntrega,
     };
-    if (simulacao) validarTaxasDoCanal(canalAjustado.tipo, canalAjustado);
+    const canalDominio = canalParaDominio(canalAjustado);
+    const { percentualMaquininha, percentualCanal } =
+      canalDominio.calcularTaxas();
+    const taxaTotal = percentualMaquininha.plus(percentualCanal);
     const percentualMargemAlvo =
       simulacao?.percentualMargemAlvo ?? configuracao.percentualMargemAlvo;
     const custo = this.custos.calcular({ ...receita, itens });
@@ -172,7 +189,7 @@ class CalculoService {
       custoDiretoUnitario: custo.custoDiretoUnitario,
       percentualImpostos: configuracao.percentualImpostos,
       percentualDespesasFixas,
-      canal: canalParaDominio(canalAjustado),
+      canal: canalDominio,
     };
     const sugestao = this.precificacao.calcularPrecoSugerido({
       ...entrada,
@@ -189,7 +206,10 @@ class CalculoService {
         const dado = this.equilibrio.calcular({
           ...entrada,
           precoPraticado,
-          despesasFixasMensais: configuracao.despesasFixasMensais,
+          despesasFixasMensais: decimal(
+            configuracao.despesasFixasMensais,
+            'Despesas fixas',
+          ).plus(canal.mensalidade ?? '0'),
         });
         pontoEquilibrio = {
           unidadesPorMes: dado.unidadesPorMes.toFixed(),
@@ -205,7 +225,13 @@ class CalculoService {
 
     return {
       receitaId,
-      canal: canalAjustado,
+      canal: {
+        ...canalAjustado,
+        taxaTotal: taxaTotal.toFixed(),
+        taxaNaoConfigurada:
+          taxaTotal.isZero() &&
+          (canal.tipo === 'MARKETPLACE' || canal.tipo === 'CARDAPIO_DIGITAL'),
+      },
       rendimentoReal: custo.rendimentoReal.toFixed(),
       custoIngredientes: formatarDinheiro(custo.custoIngredientes),
       custoDiretoTotal: formatarDinheiro(custo.custoDiretoTotal),
@@ -228,10 +254,7 @@ class CalculoService {
     canalId: string,
     valor: string,
   ) {
-    await Promise.all([
-      this.buscarReceita(estabelecimentoId, receitaId),
-      this.canais.buscar(estabelecimentoId, canalId),
-    ]);
+    await this.buscarReceita(estabelecimentoId, receitaId);
     return this.precos.salvar(estabelecimentoId, receitaId, canalId, valor);
   }
 }

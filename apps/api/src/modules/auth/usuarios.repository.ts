@@ -8,6 +8,7 @@ const camposUsuario = {
   nome: true,
   email: true,
   perfil: true,
+  precisaTrocarSenha: true,
 } satisfies Prisma.UsuarioSelect;
 
 export type UsuarioSessao = Prisma.UsuarioGetPayload<{
@@ -22,6 +23,14 @@ export class UsuariosRepository {
     return this.banco.client.usuario.findUnique({
       where: { email },
       select: { ...camposUsuario, senhaHash: true },
+    });
+  }
+
+  registrarAcesso(id: string) {
+    return this.banco.client.usuario.update({
+      where: { id },
+      data: { ultimoAcessoEm: new Date() },
+      select: { id: true },
     });
   }
 
@@ -53,7 +62,7 @@ export class UsuariosRepository {
     },
   ) {
     return this.banco.client.usuario.create({
-      data: { estabelecimentoId, ...dados },
+      data: { estabelecimentoId, ...dados, precisaTrocarSenha: true },
       select: camposUsuario,
     });
   }
@@ -65,7 +74,7 @@ export class UsuariosRepository {
   ): Promise<boolean> {
     const { count } = await this.banco.client.usuario.updateMany({
       where: { id, senhaHash: senhaAnteriorHash },
-      data: { senhaHash },
+      data: { senhaHash, precisaTrocarSenha: false },
     });
     return count === 1;
   }

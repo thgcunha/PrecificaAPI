@@ -1,21 +1,24 @@
 import {
-  ArrowUpRight,
   Boxes,
   Calculator,
   ChartNoAxesCombined,
   ChefHat,
+  ChevronRight,
   LayoutDashboard,
   LogOut,
   Menu,
+  PanelLeftClose,
+  PanelLeftOpen,
   Settings,
-  X,
+  Store,
+  BookOpen,
 } from 'lucide-react';
 import { useState } from 'react';
-import { Link, NavLink, Outlet } from 'react-router-dom';
+import { Link, NavLink, Outlet, useLocation } from 'react-router-dom';
 import { useConsulta } from '../hooks/useConsulta';
 import { useSessao } from '../hooks/sessao';
 import type { Estabelecimento } from '../types';
-import { Marca } from './ui';
+import { Janela, Marca } from './ui';
 
 const links = [
   { to: '/', nome: 'Visão geral', Icone: LayoutDashboard },
@@ -26,53 +29,74 @@ const links = [
   { to: '/configuracoes', nome: 'Configurações', Icone: Settings },
 ];
 
+function Navegacao({ slug, fechar }: { slug?: string; fechar?(): void }) {
+  return (
+    <>
+      <nav className="navegacao" aria-label="Menu principal">
+        {links.map(({ to, nome, Icone }) => (
+          <NavLink
+            key={to}
+            to={to}
+            end={to === '/'}
+            title={nome}
+            onClick={fechar}
+          >
+            <Icone size={19} aria-hidden="true" />
+            <span>{nome}</span>
+          </NavLink>
+        ))}
+      </nav>
+      {slug && (
+        <Link
+          className="catalogo-link"
+          to={`/catalogo/${slug}`}
+          title="Catálogo público"
+          onClick={fechar}
+        >
+          <BookOpen size={18} aria-hidden="true" />
+          <span>Catálogo público</span>
+          <ChevronRight
+            className="catalogo-seta"
+            size={16}
+            aria-hidden="true"
+          />
+        </Link>
+      )}
+    </>
+  );
+}
+
 export type ContextoGestao = ReturnType<typeof useConsulta<Estabelecimento>>;
 
 export function Layout() {
   const { sessao, sair } = useSessao();
   const [menu, setMenu] = useState(false);
+  const [compacta, setCompacta] = useState(false);
+  const local = useLocation();
   const estabelecimento = useConsulta<Estabelecimento>(
     '/estabelecimentos/atual',
   );
 
   if (!sessao) return null;
   const iniciais = sessao.usuario.nome
+    .trim()
     .split(/\s+/u)
     .slice(0, 2)
     .map((nome) => nome.charAt(0))
     .join('')
     .toUpperCase();
+  const pagina = links.find(({ to }) => to === local.pathname)?.nome;
 
   return (
-    <div className="app">
+    <div className={`app ${compacta ? 'app-compacta' : ''}`}>
       <a className="pular" href="#conteudo">
         Ir para o conteúdo
       </a>
-      <aside className={`sidebar ${menu ? 'sidebar-aberta' : ''}`}>
-        <Link to="/" className="link-marca" onClick={() => setMenu(false)}>
+      <aside className="sidebar" aria-label="Navegação do Precifica">
+        <Link to="/" className="link-marca">
           <Marca />
         </Link>
-        <nav aria-label="Menu principal" id="menu-principal">
-          {links.map(({ to, nome, Icone }) => (
-            <NavLink
-              key={to}
-              to={to}
-              end={to === '/'}
-              onClick={() => setMenu(false)}
-            >
-              <Icone size={19} />
-              <span>{nome}</span>
-            </NavLink>
-          ))}
-        </nav>
-        {estabelecimento.dados && (
-          <Link
-            className="catalogo-link"
-            to={`/catalogo/${estabelecimento.dados.slug}`}
-          >
-            Catálogo público <ArrowUpRight size={17} />
-          </Link>
-        )}
+        <Navegacao slug={estabelecimento.dados?.slug} />
       </aside>
       <div className="app-corpo">
         <header className="topo">
@@ -80,14 +104,46 @@ export function Layout() {
             <button
               className="botao-icone menu-controle"
               type="button"
-              aria-controls="menu-principal"
+              aria-haspopup="dialog"
               aria-expanded={menu}
-              aria-label={menu ? 'Fechar menu' : 'Abrir menu'}
-              onClick={() => setMenu(!menu)}
+              onClick={() => setMenu(true)}
+              aria-label="Abrir menu"
+              title="Abrir menu"
             >
-              {menu ? <X size={21} /> : <Menu size={21} />}
+              <Menu size={21} aria-hidden="true" />
             </button>
-            <span>{estabelecimento.dados?.nome ?? 'Área de gestão'}</span>
+            <button
+              className="botao-icone menu-compacto"
+              type="button"
+              aria-expanded={!compacta}
+              onClick={() => setCompacta((estado) => !estado)}
+              aria-label={
+                compacta ? 'Expandir navegação' : 'Recolher navegação'
+              }
+              title={compacta ? 'Expandir navegação' : 'Recolher navegação'}
+            >
+              {compacta ? (
+                <PanelLeftOpen size={18} aria-hidden="true" />
+              ) : (
+                <PanelLeftClose size={18} aria-hidden="true" />
+              )}
+            </button>
+            <div className="topo-contexto">
+              <Store size={16} aria-hidden="true" />
+              <span className="topo-estabelecimento">
+                {estabelecimento.dados?.nome ?? 'Área de gestão'}
+              </span>
+              {pagina && (
+                <>
+                  <ChevronRight
+                    size={14}
+                    className="topo-separador"
+                    aria-hidden="true"
+                  />
+                  <span className="topo-pagina">{pagina}</span>
+                </>
+              )}
+            </div>
           </div>
           <div className="perfil">
             <span className="avatar" aria-hidden="true">
@@ -108,14 +164,26 @@ export function Layout() {
               type="button"
               onClick={sair}
             >
-              <LogOut size={18} />
+              <LogOut size={18} aria-hidden="true" />
             </button>
           </div>
         </header>
-        <main id="conteudo" className="conteudo">
+        <main id="conteudo" tabIndex={-1} className="conteudo">
           <Outlet context={estabelecimento} />
         </main>
       </div>
+      {menu && (
+        <Janela
+          titulo="Menu principal"
+          variante="drawer"
+          fechar={() => setMenu(false)}
+        >
+          <Navegacao
+            slug={estabelecimento.dados?.slug}
+            fechar={() => setMenu(false)}
+          />
+        </Janela>
+      )}
     </div>
   );
 }

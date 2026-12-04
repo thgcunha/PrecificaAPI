@@ -8,6 +8,8 @@ export interface IngredienteCadastrado extends Ingrediente {
   readonly id: string;
   readonly nome: string;
   readonly precoEmbalagem: string;
+  readonly atualizadoEm: Date | null;
+  readonly custoReferencia: { valor: string; unidade: 'kg' | 'l' | 'un' };
 }
 
 export interface ItemReceitaCadastrado extends ItemReceita {
@@ -70,6 +72,7 @@ export interface RepositorioReceitas extends Repository<ReceitaCadastrada> {
 
 export interface ResumoPrecosPorCanal {
   readonly canalId: string;
+  readonly taxaNaoConfigurada: boolean;
   readonly nome: string;
   readonly quantidadeReceitasComPreco: number;
   readonly precoMedio: string | null;

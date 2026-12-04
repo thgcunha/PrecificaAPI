@@ -1,4 +1,5 @@
-import { Plus, Trash2 } from 'lucide-react';
+import { Select } from '../components/ui/Select';
+import { Calculator, FileText, Plus, Trash2 } from 'lucide-react';
 import { useRef, useState, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
 import {
@@ -9,12 +10,20 @@ import {
   Estado,
   Janela,
   Paginacao,
+  Sucesso,
+  Tabela,
 } from '../components/ui';
 import { useSessao } from '../hooks/sessao';
 import { useAcao } from '../hooks/useAcao';
 import { useConsulta } from '../hooks/useConsulta';
 import { api, rotaPaginada } from '../lib/api';
-import { decimalVisivel, exigirPositivo, lerDecimal } from '../lib/formatos';
+import {
+  decimalVisivel,
+  exigirPositivo,
+  lerDecimal,
+  moeda,
+  percentual,
+} from '../lib/formatos';
 import type { Ingrediente, Pagina, Receita, Unidade } from '../types';
 
 const unidades: Unidade[] = ['g', 'kg', 'ml', 'l', 'un'];
@@ -88,6 +97,8 @@ function FormularioReceita({
   async function salvar(e: FormEvent) {
     e.preventDefault();
     const ok = await acao.executar((token) => {
+      if (itens.some(({ ingredienteId }) => !ingredienteId))
+        throw new Error('Selecione o ingrediente de cada item.');
       if (
         new Set(itens.map((item) => item.ingredienteId)).size !== itens.length
       ) {
@@ -197,28 +208,28 @@ function FormularioReceita({
                 <legend>Ingredientes da receita</legend>
                 {itens.map((item, indice) => (
                   <div className="ficha-item" key={item.chave}>
-                    <Campo titulo={`Ingrediente ${indice + 1}`}>
-                      <select
-                        required
-                        value={item.ingredienteId}
-                        onChange={(e) => {
-                          const ingrediente = insumos.dados?.find(
-                            (dado) => dado.id === e.target.value,
-                          );
-                          editarItem(item.chave, {
-                            ingredienteId: e.target.value,
-                            unidadeUsada: ingrediente?.embalagem.unidade ?? 'g',
-                          });
-                        }}
-                      >
-                        <option value="">Selecione</option>
-                        {insumos.dados?.map((dado) => (
-                          <option key={dado.id} value={dado.id}>
-                            {dado.nome}
-                          </option>
-                        ))}
-                      </select>
-                    </Campo>
+                    <Select
+                      label={`Ingrediente ${indice + 1}`}
+                      searchable
+                      required
+                      value={item.ingredienteId}
+                      placeholder="Selecione um ingrediente"
+                      options={
+                        insumos.dados?.map(({ id, nome }) => ({
+                          value: id,
+                          label: nome,
+                        })) ?? []
+                      }
+                      onChange={(value) => {
+                        const ingrediente = insumos.dados?.find(
+                          ({ id }) => id === value,
+                        );
+                        editarItem(item.chave, {
+                          ingredienteId: value,
+                          unidadeUsada: ingrediente?.embalagem.unidade ?? 'g',
+                        });
+                      }}
+                    />
                     <div className="linha-campos tres">
                       <Campo titulo="Quantidade usada">
                         <input
@@ -232,20 +243,17 @@ function FormularioReceita({
                           }
                         />
                       </Campo>
-                      <Campo titulo="Unidade">
-                        <select
-                          value={item.unidadeUsada}
-                          onChange={(e) =>
-                            editarItem(item.chave, {
-                              unidadeUsada: e.target.value as Unidade,
-                            })
-                          }
-                        >
-                          {unidades.map((unidade) => (
-                            <option key={unidade}>{unidade}</option>
-                          ))}
-                        </select>
-                      </Campo>
+                      <Select<Unidade>
+                        label="Unidade"
+                        value={item.unidadeUsada}
+                        options={unidades.map((value) => ({
+                          value,
+                          label: value,
+                        }))}
+                        onChange={(value) =>
+                          editarItem(item.chave, { unidadeUsada: value })
+                        }
+                      />
                       <Campo titulo="Fator de correção">
                         <input
                           required
@@ -319,6 +327,7 @@ type Edicao =
   { modo: 'criar' } | { modo: 'editar' | 'excluir'; receita: Receita };
 
 export function ReceitasPage() {
+  const [ficha, setFicha] = useState<Receita>();
   const { sessao } = useSessao();
   const admin = sessao?.usuario.perfil === 'ADMIN';
   const [busca, setBusca] = useState('');
@@ -363,11 +372,7 @@ export function ReceitasPage() {
           )
         }
       />
-      {status && (
-        <p className="mensagem-ok" role="status">
-          {status}
-        </p>
-      )}
+      {status && <Sucesso mensagem={status} />}
       <section className="painel">
         <div className="barra-filtros">
           <Busca
@@ -378,6 +383,12 @@ export function ReceitasPage() {
               setPagina(1);
             }}
           />
+          <span className="contagem" aria-live="polite">
+            {consulta.dados &&
+              (consulta.dados.total === 1
+                ? '1 resultado'
+                : `${consulta.dados.total} resultados`)}
+          </span>
         </div>
         <Estado
           carregando={consulta.carregando}
@@ -385,69 +396,94 @@ export function ReceitasPage() {
           tentar={consulta.recarregar}
           vazio={
             consulta.dados?.total === 0
-              ? 'Nenhuma receita encontrada.'
+              ? busca.trim()
+                ? 'Nenhuma receita corresponde à pesquisa.'
+                : 'Cadastre a primeira receita para calcular o preço de venda.'
               : undefined
           }
         >
           {consulta.dados && (
             <>
-              <div className="tabela-scroll">
-                <table>
-                  <thead>
-                    <tr>
-                      <th>Receita</th>
-                      <th>Rendimento</th>
-                      <th>Ingredientes</th>
-                      <th>Catálogo</th>
-                      <th>Ações</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {consulta.dados.itens.map((receita) => (
-                      <tr key={receita.id}>
-                        <td>
-                          <strong>{receita.nome}</strong>
-                        </td>
-                        <td>{decimalVisivel(receita.rendimentoTeorico)} un.</td>
-                        <td>{receita.itens.length}</td>
-                        <td>
-                          <span
-                            className={`etiqueta ${receita.publicada ? 'etiqueta-verde' : ''}`}
+              <Tabela titulo="Receitas" lista>
+                <thead role="rowgroup">
+                  <tr role="row">
+                    <th scope="col" role="columnheader">
+                      Receita
+                    </th>
+                    <th scope="col" role="columnheader">
+                      Rendimento
+                    </th>
+                    <th scope="col" role="columnheader">
+                      Ingredientes
+                    </th>
+                    <th scope="col" role="columnheader">
+                      Catálogo
+                    </th>
+                    <th scope="col" role="columnheader">
+                      Ações
+                    </th>
+                  </tr>
+                </thead>
+                <tbody role="rowgroup">
+                  {consulta.dados.itens.map((receita) => (
+                    <tr role="row" key={receita.id}>
+                      <td role="cell" className="celula-titulo">
+                        <strong>{receita.nome}</strong>
+                      </td>
+                      <td role="cell" data-rotulo="Rendimento">
+                        {decimalVisivel(receita.rendimentoTeorico)} un.
+                      </td>
+                      <td role="cell" data-rotulo="Ingredientes">
+                        {receita.itens.length}
+                      </td>
+                      <td role="cell" data-rotulo="Catálogo">
+                        <span
+                          className={`etiqueta ${receita.publicada ? 'etiqueta-verde' : ''}`}
+                        >
+                          {receita.publicada ? 'Publicada' : 'Rascunho'}
+                        </span>
+                      </td>
+                      <td role="cell" className="celula-acoes">
+                        <div className="acoes-tabela">
+                          <Link
+                            className="acao-destaque"
+                            to={`/precificacao?receita=${receita.id}`}
                           >
-                            {receita.publicada ? 'Publicada' : 'Rascunho'}
-                          </span>
-                        </td>
-                        <td>
-                          <div className="acoes-tabela">
-                            <Link to={`/precificacao?receita=${receita.id}`}>
-                              Precificar
-                            </Link>
-                            {admin && (
-                              <>
-                                <button
-                                  onClick={() =>
-                                    setEdicao({ modo: 'editar', receita })
-                                  }
-                                >
-                                  Editar
-                                </button>
-                                <button
-                                  className="texto-perigo"
-                                  onClick={() =>
-                                    setEdicao({ modo: 'excluir', receita })
-                                  }
-                                >
-                                  Excluir
-                                </button>
-                              </>
-                            )}
-                          </div>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
+                            <Calculator size={16} aria-hidden="true" />{' '}
+                            Precificar
+                          </Link>
+                          <button
+                            type="button"
+                            onClick={() => setFicha(receita)}
+                          >
+                            <FileText size={16} aria-hidden="true" />
+                            Ficha técnica
+                          </button>
+                          {admin && (
+                            <>
+                              <button
+                                onClick={() =>
+                                  setEdicao({ modo: 'editar', receita })
+                                }
+                              >
+                                Editar
+                              </button>
+                              <button
+                                className="texto-perigo"
+                                onClick={() =>
+                                  setEdicao({ modo: 'excluir', receita })
+                                }
+                              >
+                                Excluir
+                              </button>
+                            </>
+                          )}
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </Tabela>
               <Paginacao
                 pagina={pagina}
                 tamanho={consulta.dados.tamanho}
@@ -458,6 +494,52 @@ export function ReceitasPage() {
           )}
         </Estado>
       </section>
+      {ficha && (
+        <Janela titulo={ficha.nome} fechar={() => setFicha(undefined)}>
+          <div className="pilha">
+            {ficha.descricao && (
+              <p className="texto-suave">{ficha.descricao}</p>
+            )}
+            <dl className="detalhes">
+              <div>
+                <dt>Rendimento teórico</dt>
+                <dd>{decimalVisivel(ficha.rendimentoTeorico)} un.</dd>
+              </div>
+              <div>
+                <dt>Perda de rendimento</dt>
+                <dd>{percentual(ficha.percentualPerda)}</dd>
+              </div>
+              <div>
+                <dt>Embalagem do lote</dt>
+                <dd>{moeda(ficha.custoEmbalagem)}</dd>
+              </div>
+              <div>
+                <dt>Gás e energia do lote</dt>
+                <dd>{moeda(ficha.custoGasEnergia)}</dd>
+              </div>
+              <div>
+                <dt>Mão de obra do lote</dt>
+                <dd>{moeda(ficha.custoMaoDeObra)}</dd>
+              </div>
+            </dl>
+            <h3>Ingredientes da ficha</h3>
+            <ul className="historico">
+              {ficha.itens.map(
+                ({ ingrediente, quantidadeUsada, fatorCorrecao }) => (
+                  <li key={ingrediente.id}>
+                    <strong>{ingrediente.nome}</strong>
+                    <span>
+                      {decimalVisivel(quantidadeUsada.quantidade)}{' '}
+                      {quantidadeUsada.unidade} · fator{' '}
+                      {decimalVisivel(fatorCorrecao)}
+                    </span>
+                  </li>
+                ),
+              )}
+            </ul>
+          </div>
+        </Janela>
+      )}
       {edicao?.modo === 'excluir' ? (
         <Janela titulo="Excluir receita" fechar={fechar}>
           <div className="pilha">

@@ -23,31 +23,39 @@ enum UnidadeMedida {
 }
 
 enum TipoCanalVenda {
-  BALCAO
-  MAQUININHA
-  IFOOD
-  WHATSAPP
+  PRESENCIAL
+  MARKETPLACE
+  CARDAPIO_DIGITAL
+  ENTREGA_PROPRIA
+  PERSONALIZADO
 }
 
 model Estabelecimento {
-  id           String             @id @default(uuid()) @db.Uuid
-  nome         String             @db.VarChar(120)
-  slug         String             @unique @db.VarChar(120)
-  configuracao ConfiguracaoCusto?
-  usuarios     Usuario[]
-  ingredientes Ingrediente[]
-  receitas     Receita[]
-  canais       CanalVenda[]
+  registrosPrecos RegistroPrecoSalvo[]
+  id              String               @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  nome            String               @db.VarChar(120)
+  slug            String               @unique @db.VarChar(120)
+  configuracao    ConfiguracaoCusto?
+  usuarios        Usuario[]
+  ingredientes    Ingrediente[]
+  receitas        Receita[]
+  canais          CanalVenda[]
+  canalPadraoId   String?              @db.Uuid
+  canalCatalogoId String?              @db.Uuid
+  canalPadrao     CanalVenda?          @relation("CanalPadrao", fields: [id, canalPadraoId], references: [estabelecimentoId, id], onDelete: NoAction, onUpdate: NoAction, map: "Estabelecimento_canal_padrao_fkey")
+  canalCatalogo   CanalVenda?          @relation("CanalCatalogo", fields: [id, canalCatalogoId], references: [estabelecimentoId, id], onDelete: NoAction, onUpdate: NoAction, map: "Estabelecimento_canal_catalogo_fkey")
 }
 
 model Usuario {
-  id                String          @id @default(uuid()) @db.Uuid
-  estabelecimentoId String          @db.Uuid
-  nome              String          @db.VarChar(120)
-  email             String          @unique @db.VarChar(254)
-  senhaHash         String          @db.VarChar(255)
-  perfil            PerfilUsuario   @default(OPERADOR)
-  estabelecimento   Estabelecimento @relation(fields: [estabelecimentoId], references: [id], onDelete: Cascade)
+  ultimoAcessoEm     DateTime?       @db.Timestamptz(3)
+  id                 String          @id @default(uuid()) @db.Uuid
+  estabelecimentoId  String          @db.Uuid
+  nome               String          @db.VarChar(120)
+  email              String          @unique @db.VarChar(254)
+  senhaHash          String          @db.VarChar(255)
+  precisaTrocarSenha Boolean         @default(false)
+  perfil             PerfilUsuario   @default(OPERADOR)
+  estabelecimento    Estabelecimento @relation(fields: [estabelecimentoId], references: [id], onDelete: Cascade)
 
   @@index([estabelecimentoId])
 }
@@ -68,6 +76,7 @@ model Ingrediente {
   precoEmbalagem      Decimal                     @db.Decimal(18, 6)
   quantidadeEmbalagem Decimal                     @db.Decimal(18, 6)
   unidadeEmbalagem    UnidadeMedida
+  atualizadoEm        DateTime?                   @updatedAt @db.Timestamptz(3)
   estabelecimento     Estabelecimento             @relation(fields: [estabelecimentoId], references: [id], onDelete: Cascade)
   historico           HistoricoPrecoIngrediente[]
   itens               ItemReceita[]
@@ -121,17 +130,24 @@ model ItemReceita {
 }
 
 model CanalVenda {
-  id                   String           @id @default(uuid()) @db.Uuid
-  estabelecimentoId    String           @db.Uuid
-  tipo                 TipoCanalVenda
-  nome                 String           @db.VarChar(120)
-  percentualMaquininha Decimal          @default(0) @db.Decimal(8, 6)
-  percentualCanal      Decimal          @default(0) @db.Decimal(8, 6)
-  estabelecimento      Estabelecimento  @relation(fields: [estabelecimentoId], references: [id], onDelete: Cascade)
-  precosPraticados     PrecoPraticado[]
+  id                String            @id @default(uuid()) @db.Uuid
+  estabelecimentoId String            @db.Uuid
+  tipo              TipoCanalVenda
+  nome              String            @db.VarChar(120)
+  modelo            String?           @db.VarChar(40)
+  comissao          Decimal           @default(0) @db.Decimal(8, 6)
+  taxaPagamento     Decimal           @default(0) @db.Decimal(8, 6)
+  taxaEntrega       Decimal           @default(0) @db.Decimal(8, 6)
+  mensalidade       Decimal?          @db.Decimal(18, 6)
+  ativo             Boolean           @default(true)
+  ordem             Int               @default(0)
+  estabelecimento   Estabelecimento   @relation(fields: [estabelecimentoId], references: [id], onDelete: Cascade)
+  precosPraticados  PrecoPraticado[]
+  padraoDe          Estabelecimento[] @relation("CanalPadrao")
+  catalogoDe        Estabelecimento[] @relation("CanalCatalogo")
 
   @@unique([estabelecimentoId, id])
-  @@unique([estabelecimentoId, tipo])
+  @@unique([estabelecimentoId, modelo])
 }
 
 model PrecoPraticado {
@@ -145,4 +161,13 @@ model PrecoPraticado {
 
   @@id([receitaId, canalVendaId])
   @@index([estabelecimentoId, canalVendaId])
+}
+
+model RegistroPrecoSalvo {
+  id                BigInt          @id @default(autoincrement())
+  estabelecimentoId String          @db.Uuid
+  registradoEm      DateTime        @default(now()) @db.Timestamptz(3)
+  estabelecimento   Estabelecimento @relation(fields: [estabelecimentoId], references: [id], onDelete: Cascade)
+
+  @@index([estabelecimentoId, registradoEm])
 }

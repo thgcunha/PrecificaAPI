@@ -1,5 +1,6 @@
 import { Prisma, type PrismaClient } from '../generated/prisma/client';
 import type { RepositorioRelatorios, ResumoPrecosPorCanal } from './contratos';
+import { mapearCanal } from './canais.prisma';
 import { incluirItens, mapearReceita } from './receitas.prisma';
 
 async function agrupar(
@@ -9,7 +10,7 @@ async function agrupar(
   const entrada = {
     by: ['canalVendaId'],
     orderBy: { canalVendaId: 'asc' },
-    where: { estabelecimentoId },
+    where: { estabelecimentoId, canalVenda: { ativo: true } },
     _count: { _all: true },
     _avg: { valor: true },
   } satisfies Prisma.PrecoPraticadoGroupByArgs;
@@ -17,19 +18,20 @@ async function agrupar(
   const consultarGrupos = cliente.precoPraticado.groupBy(entrada);
   const [canais, grupos] = await Promise.all([
     cliente.canalVenda.findMany({
-      where: { estabelecimentoId },
-      select: { id: true, nome: true },
-      orderBy: { nome: 'asc' },
+      where: { estabelecimentoId, ativo: true },
+      orderBy: [{ ordem: 'asc' }, { nome: 'asc' }],
     }),
     consultarGrupos,
   ]);
   const porCanal = new Map(grupos.map((grupo) => [grupo.canalVendaId, grupo]));
 
-  return canais.map((canal) => {
+  return canais.map((registro) => {
+    const canal = mapearCanal(registro);
     const grupo = porCanal.get(canal.id);
     return {
       canalId: canal.id,
       nome: canal.nome,
+      taxaNaoConfigurada: canal.taxaNaoConfigurada,
       quantidadeReceitasComPreco: grupo?._count._all ?? 0,
       precoMedio: grupo?._avg.valor?.toFixed(2) ?? null,
     };
@@ -54,7 +56,7 @@ export class RelatoriosPrismaRepository implements RepositorioRelatorios {
           agrupar(tx, estabelecimentoId),
           tx.configuracaoCusto.findUnique({ where: { estabelecimentoId } }),
           tx.precoPraticado.findMany({
-            where: { estabelecimentoId },
+            where: { estabelecimentoId, canalVenda: { ativo: true } },
             select: {
               valor: true,
               receita: { include: incluirItens },
@@ -69,12 +71,7 @@ export class RelatoriosPrismaRepository implements RepositorioRelatorios {
           precos: precos.map(({ valor, receita, canalVenda }) => ({
             valor: valor.toFixed(2),
             receita: mapearReceita(receita),
-            canal: {
-              id: canalVenda.id,
-              tipo: canalVenda.tipo,
-              percentualMaquininha: canalVenda.percentualMaquininha.toFixed(),
-              percentualCanal: canalVenda.percentualCanal.toFixed(),
-            },
+            canal: mapearCanal(canalVenda),
           })),
         };
       },

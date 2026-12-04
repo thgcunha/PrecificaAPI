@@ -1,17 +1,32 @@
+import { Portal } from '@headlessui/react';
 import {
   ArrowLeft,
   ArrowRight,
+  CheckCircle2,
   CircleAlert,
-  CookingPot,
+  Eye,
+  EyeOff,
+  Inbox,
   Search,
+  CookingPot,
+  X,
 } from 'lucide-react';
-import { useEffect, useRef, type ReactNode } from 'react';
+import {
+  cloneElement,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ComponentPropsWithoutRef,
+  type ReactElement,
+  type ReactNode,
+} from 'react';
 
 export function Marca() {
   return (
     <div className="marca">
-      <span className="marca-icone">
-        <CookingPot size={23} />
+      <span className="marca-icone" aria-hidden="true">
+        <CookingPot size={20} />
       </span>
       <span>
         Precifica<span className="marca-ponto">.</span>
@@ -35,18 +50,76 @@ export function Cabecalho({
         <h1>{titulo}</h1>
         {descricao && <p>{descricao}</p>}
       </div>
-      {acao}
+      {acao && <div className="cabecalho-acoes">{acao}</div>}
     </header>
   );
 }
 
-export function Erro({ mensagem }: { mensagem?: string }) {
+export function CabecalhoSecao({
+  titulo,
+  descricao,
+  acao,
+}: {
+  titulo: string;
+  descricao?: string;
+  acao?: ReactNode;
+}) {
+  return (
+    <div className="cabecalho-secao">
+      <div>
+        <h2>{titulo}</h2>
+        {descricao && <p>{descricao}</p>}
+      </div>
+      {acao}
+    </div>
+  );
+}
+
+export function Metrica({
+  titulo,
+  valor,
+  icone,
+  detalhe,
+  destaque = false,
+}: {
+  titulo: string;
+  valor: ReactNode;
+  icone?: ReactNode;
+  detalhe?: ReactNode;
+  destaque?: boolean;
+}) {
+  return (
+    <div className={`metrica ${destaque ? 'metrica-destaque' : ''}`}>
+      <div className="metrica-topo">
+        {icone && (
+          <span className="metrica-icone" aria-hidden="true">
+            {icone}
+          </span>
+        )}
+        <span>{titulo}</span>
+      </div>
+      <strong>{valor}</strong>
+      {detalhe && <div className="metrica-detalhe">{detalhe}</div>}
+    </div>
+  );
+}
+
+export function Erro({ mensagem, id }: { mensagem?: string; id?: string }) {
   return mensagem ? (
-    <p className="mensagem-erro" role="alert">
-      <CircleAlert size={18} />
+    <p className="mensagem-erro" role="alert" id={id}>
+      <CircleAlert size={18} aria-hidden="true" />
       <span>{mensagem}</span>
     </p>
   ) : null;
+}
+
+export function Sucesso({ mensagem }: { mensagem: string }) {
+  return (
+    <p className="mensagem-ok" role="status">
+      <CheckCircle2 size={17} aria-hidden="true" />
+      {mensagem}
+    </p>
+  );
 }
 
 export function Estado({
@@ -54,30 +127,43 @@ export function Estado({
   erro,
   tentar,
   vazio,
+  acaoVazio,
   children,
 }: {
   carregando: boolean;
   erro?: string;
   tentar(): void;
   vazio?: string;
+  acaoVazio?: ReactNode;
   children?: ReactNode;
 }) {
   if (carregando)
     return (
-      <p className="estado" role="status">
-        Carregando…
-      </p>
+      <div className="estado estado-carregando" role="status">
+        <span className="skeleton" aria-hidden="true" />
+        <span>Carregando…</span>
+      </div>
     );
   if (erro)
     return (
       <div className="estado">
         <Erro mensagem={erro} />
-        <button className="botao botao-sec" onClick={tentar}>
+        <button type="button" className="botao botao-sec" onClick={tentar}>
           Tentar novamente
         </button>
       </div>
     );
-  return vazio ? <p className="estado">{vazio}</p> : children;
+  if (vazio)
+    return (
+      <div className="estado">
+        <span className="estado-icone" aria-hidden="true">
+          <Inbox size={21} />
+        </span>
+        <p>{vazio}</p>
+        {acaoVazio}
+      </div>
+    );
+  return children;
 }
 
 export function Busca({
@@ -89,10 +175,12 @@ export function Busca({
   onChange(v: string): void;
   label: string;
 }) {
+  const ref = useRef<HTMLInputElement>(null);
   return (
-    <label className="busca">
-      <Search size={18} />
+    <div className="busca">
+      <Search size={17} aria-hidden="true" />
       <input
+        ref={ref}
         type="search"
         aria-label={label}
         placeholder={label}
@@ -100,7 +188,45 @@ export function Busca({
         maxLength={120}
         onChange={(e) => onChange(e.target.value)}
       />
-    </label>
+      {valor && (
+        <button
+          className="botao-icone botao-limpar"
+          type="button"
+          aria-label="Limpar pesquisa"
+          title="Limpar pesquisa"
+          onClick={() => {
+            onChange('');
+            ref.current?.focus();
+          }}
+        >
+          <X size={16} aria-hidden="true" />
+        </button>
+      )}
+    </div>
+  );
+}
+
+export function Tabela({
+  titulo,
+  children,
+  lista = false,
+}: {
+  titulo: string;
+  children: ReactNode;
+  lista?: boolean;
+}) {
+  return (
+    <div
+      className="tabela-scroll"
+      tabIndex={0}
+      role="region"
+      aria-label={titulo}
+    >
+      <table className={lista ? 'tabela-lista' : undefined} role="table">
+        <caption className="so-leitor">{titulo}</caption>
+        {children}
+      </table>
+    </div>
   );
 }
 
@@ -118,9 +244,12 @@ export function Paginacao({
   const paginas = Math.max(1, Math.ceil(total / tamanho));
   return (
     <footer className="paginacao">
-      <span>
-        {total} {total === 1 ? 'registro' : 'registros'}
-      </span>
+      {paginas > 1 && (
+        <span>
+          {(pagina - 1) * tamanho + 1}–{Math.min(pagina * tamanho, total)} de{' '}
+          {total}
+        </span>
+      )}
       <div>
         <button
           type="button"
@@ -129,7 +258,7 @@ export function Paginacao({
           disabled={pagina <= 1}
           onClick={() => mudar(pagina - 1)}
         >
-          <ArrowLeft size={17} />
+          <ArrowLeft size={16} aria-hidden="true" />
         </button>
         <span>
           Página {pagina} de {paginas}
@@ -141,7 +270,7 @@ export function Paginacao({
           disabled={pagina >= paginas}
           onClick={() => mudar(pagina + 1)}
         >
-          <ArrowRight size={17} />
+          <ArrowRight size={16} aria-hidden="true" />
         </button>
       </div>
     </footer>
@@ -153,13 +282,45 @@ export function Campo({
   children,
 }: {
   titulo: string;
-  children: ReactNode;
+  children: ReactElement<{ id?: string }>;
 }) {
+  const id = useId();
+  const campoId = children.props.id ?? id;
   return (
-    <label className="campo">
-      <span>{titulo}</span>
-      {children}
-    </label>
+    <div className="campo">
+      <label htmlFor={campoId}>{titulo}</label>
+      {cloneElement(children, { id: campoId })}
+    </div>
+  );
+}
+
+type SenhaProps = Omit<ComponentPropsWithoutRef<'input'>, 'id' | 'type'> & {
+  titulo: string;
+};
+
+export function CampoSenha({ titulo, ...entrada }: SenhaProps) {
+  const id = useId();
+  const [visivel, setVisivel] = useState(false);
+  return (
+    <div className="campo">
+      <label htmlFor={id}>{titulo}</label>
+      <div className="senha">
+        <input {...entrada} id={id} type={visivel ? 'text' : 'password'} />
+        <button
+          type="button"
+          className="botao-icone"
+          aria-controls={id}
+          aria-label={`${visivel ? 'Ocultar' : 'Mostrar'} ${titulo.toLocaleLowerCase('pt-BR')}`}
+          onClick={() => setVisivel((estado) => !estado)}
+        >
+          {visivel ? (
+            <EyeOff size={18} aria-hidden="true" />
+          ) : (
+            <Eye size={18} aria-hidden="true" />
+          )}
+        </button>
+      </div>
+    </div>
   );
 }
 
@@ -167,34 +328,54 @@ export function Janela({
   titulo,
   fechar,
   children,
+  variante,
 }: {
   titulo: string;
   fechar(): void;
   children: ReactNode;
+  variante?: 'larga' | 'drawer';
 }) {
+  const tituloId = useId();
   const ref = useRef<HTMLDialogElement>(null);
-  useEffect(() => {
+  useLayoutEffect(() => {
     const elemento = ref.current;
+    const origem = document.activeElement;
     elemento?.showModal();
-    return () => elemento?.close();
+    return () => {
+      elemento?.close();
+      if (
+        origem instanceof HTMLElement &&
+        origem.isConnected &&
+        document.activeElement === document.body
+      )
+        origem.focus();
+    };
   }, []);
   return (
     <dialog
       ref={ref}
-      className="janela"
-      aria-label={titulo}
+      className={`janela ${variante ? `janela-${variante}` : ''}`}
+      aria-labelledby={tituloId}
       onCancel={(e) => {
         e.preventDefault();
         fechar();
       }}
     >
       <div className="janela-cabecalho">
-        <h2>{titulo}</h2>
-        <button className="botao botao-sec" type="button" onClick={fechar}>
-          Fechar
+        <h2 id={tituloId}>{titulo}</h2>
+        <button
+          className="botao-icone"
+          type="button"
+          aria-label="Fechar"
+          title="Fechar"
+          onClick={fechar}
+        >
+          <X size={19} aria-hidden="true" />
         </button>
       </div>
-      {children}
+      <Portal.Group target={ref}>
+        <div className="janela-corpo">{children}</div>
+      </Portal.Group>
     </dialog>
   );
 }

@@ -21,7 +21,11 @@ import {
   senhaSchema,
   ZodPipe,
 } from '../../core/http/validacao';
-import { Sessao, SomenteAdmin } from '../auth/acesso.guard';
+import {
+  PermiteSenhaProvisoria,
+  Sessao,
+  SomenteAdmin,
+} from '../auth/acesso.guard';
 import { AuthModule } from '../auth/auth.module';
 import {
   UsuariosRepository,
@@ -113,6 +117,7 @@ class UsuariosController {
 
   @Patch('me/senha')
   @HttpCode(204)
+  @PermiteSenhaProvisoria()
   @ApiBodyZod(troca)
   trocarSenha(
     @Sessao() usuario: UsuarioSessao,

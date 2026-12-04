@@ -7,7 +7,7 @@ import { CustoReceitaService, type CustoReceita } from '../../domain/receita';
 import { RelatoriosPrismaRepository } from '../../persistencia/relatorios.prisma';
 import { Sessao } from '../auth/acesso.guard';
 import type { UsuarioSessao } from '../auth/usuarios.repository';
-import { canalParaDominio } from '../canais/canais.module';
+import { canalParaDominio } from '../../domain/canais';
 import { mapearConfiguracao } from '../estabelecimentos/estabelecimentos.module';
 
 @Injectable()

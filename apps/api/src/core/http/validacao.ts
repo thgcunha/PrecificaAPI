@@ -42,12 +42,6 @@ export function ApiPaginacao() {
 export const idSchema = z.uuid({ error: 'Use um identificador UUID válido.' });
 export const nomeSchema = z.string().trim().min(1).max(120);
 export const unidadeSchema = z.enum(['g', 'kg', 'ml', 'l', 'un']);
-export const tipoCanalSchema = z.enum([
-  'BALCAO',
-  'MAQUININHA',
-  'IFOOD',
-  'WHATSAPP',
-]);
 export const emailSchema = z
   .string()
   .trim()

@@ -4,7 +4,7 @@
 
 1. Abra o endereço informado na entrega e escolha **Área interna**, quando estiver no catálogo.
 2. Preencha seu e-mail e senha e clique em **Entrar**.
-3. Se recebeu uma senha provisória, abra **Configurações → Minha senha** e troque-a. Depois entre novamente.
+3. Se recebeu uma senha provisória, a tela de troca será aberta automaticamente. Defina a nova senha e entre novamente.
 
 O administrador pode cadastrar e alterar informações. O operador pode consultar preços, ingredientes, receitas e relatórios, além de trocar a própria senha.
 
@@ -34,13 +34,13 @@ Em **Comparar canais**, veja os preços sugeridos, os praticados e as margens de
 
 ## Mostrar produto no catálogo
 
-Em **Receitas**, edite a ficha e marque a opção **Publicar no catálogo**. Em **Precificação**, salve o preço praticado para **Balcão**. Abra **Catálogo público** no menu e confira o nome, a descrição e o valor. Você pode compartilhar o endereço do catálogo depois da publicação combinada com a entrega.
+Em **Receitas**, edite a ficha e marque a opção **Publicar no catálogo**. Em **Precificação**, salve o preço praticado para o canal exibido no catálogo. O administrador pode escolher esse canal em **Configurações → Canais de venda**. Com a preferência vazia, o catálogo usa Balcão se estiver ativo. Abra **Catálogo público** no menu e confira o nome, a descrição e o valor. Você pode compartilhar o endereço do catálogo depois da publicação combinada com a entrega.
 
 ## Se algo aparecer diferente
 
 - Se um ingrediente não entra na receita, confira se a medida usada é compatível com a embalagem. Quilograma pode ser convertido em gramas. Mililitro e grama medem coisas diferentes.
 - Se aparecer um erro de percentuais, confira as despesas, impostos, taxas e margem. A soma aplicada ao preço deve ficar abaixo de 100%.
-- Se o produto não aparece no catálogo, confira a marcação de publicação e o preço de balcão.
+- Se o produto não aparece no catálogo, confira a marcação de publicação e o preço do canal público.
 - Se a sessão expirar, faça login novamente. Para suporte, use [contato combinado com o parceiro].
 
 [Capturas com dados fictícios](evidencias/)
